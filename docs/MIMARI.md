@@ -31,11 +31,12 @@ Bedeli: araçların kendi oturum sürekliliği kullanılmaz, bağlamı uygulama 
 | Araç | Kopyada dosya | Komut | Kopya dışı okuma | Kopya dışı yazma | Ağ |
 |---|---|---|---|---|---|
 | Claude `--restricted` | Okur, yazar | Yok | Engelli | Engelli | Yok |
-| Codex sandbox | Okur, yazar | Kendi sandbox'ında | `C:\Users` engelli, `D:\` okunabilir | Engelli | Engelli |
+| Codex sandbox | Okur, yazar | Kendi sandbox'ında | `.ssh` ve `.gitconfig` engelli; `C:\Users`'ın bir bölümü ve `D:\` okunabilir | Engelli | Engelli |
 | Antigravity | Kapalı, dosyalar metinle verilir | Kapalı | Kapalı | Kapalı | Kapalı |
 
 - Antigravity çalışma klasörüne hapsedilemedi: klasöre bağlı izinle bile dışarıyı okuyup yazdı. Bu yüzden dosya araçları ret kuralıyla kapalı.
 - Codex'in `D:\` okumasını kapatmak gerçek klasörlerin erişim listesini kalıcı değiştiriyor. Kullanılmaz; gerçek proje yolu Codex'e söylenmez.
+- Codex'te `--ignore-user-config` tek başına yetmedi: hesap bağlantıları (Gmail, GitHub…) ve kullanıcının skill listesi yine isteğe girdi (2026-12-24). İkisi de ayrıca kapatılır.
 - Codex dosyayı yalnızca kabuk komutuyla okur. İstem salt okunur komutu yasaklarsa hiçbir işi yapamaz.
 
 ## En zayıf halka: araçların çıktı biçimi

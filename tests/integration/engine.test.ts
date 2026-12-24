@@ -19,6 +19,7 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
     assert.ok(!call.cwd.startsWith(s.root), 'araç proje klasöründe çalışmaz')
     assert.ok(!fs.existsSync(path.join(call.cwd, '.env')), 'gizli dosya kopyaya girmez')
     assert.ok(!call.prompt.includes(s.root), 'gerçek yol söylenmez')
+    assert.ok(['--ignore-user-config', 'apps', 'skills.include_instructions=false'].every(a => call.args.includes(a)), 'kullanıcı ayarı, hesap bağlantısı ve skill listesi kapalı')
     assert.equal(s.indexer.status(s.project.id).error, null)
     assert.match(call.prompt, /- src\/login\.js \(istekte adı geçiyor\)/)
     assert.equal(s.reply(task).status, 'done')

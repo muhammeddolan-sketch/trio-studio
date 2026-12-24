@@ -47,7 +47,7 @@ export async function studio(files: Record<string, string | Buffer> = {}, quota:
     }
     throw new Error(`Beklenen durum gelmedi: ${engine.get(id).status} ${engine.get(id).error}`)
   }
-  const calls = () => (fs.existsSync(stateFile + '.log') ? fs.readFileSync(stateFile + '.log', 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [])
+  const calls = () => (fs.existsSync(stateFile + '.log') ? fs.readFileSync(stateFile + '.log', 'utf8').split('\n').slice(0, -1).map(l => JSON.parse(l)) : [])
   const reply = (task: Task) => c.conversations.message(task.replyId)
   return { ...c, agents, permissions, providers, workspaces, indexer, processes, engine, make, send, wait, calls, reply, setQuota, notes }
 }

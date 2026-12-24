@@ -46,7 +46,13 @@ export function codexDecoder(cwd: string, emit: (event: RunEvent) => void, model
   }
 }
 
-/** Kullanıcının config.toml dosyasından yalnız iki değeri okur; MCP sunucuları ve bildirimler yüklenmez. */
+/**
+ * Kullanıcı ayarını, hesap bağlantılarını (Gmail, GitHub…) ve skill listesini kapatır.
+ * `--ignore-user-config` tek başına yetmez: hesap bağlantıları ayar dosyasından değil oturumdan gelir (2026-12-24 ölçümü).
+ */
+export const isolation = ['--ephemeral', '--ignore-user-config', '--ignore-rules', '--disable', 'apps', '-c', 'skills.include_instructions=false']
+
+/** Kullanıcının config.toml dosyasından yalnız iki değeri okur. */
 export function readCodexConfig(text: string) {
   const top = text.split(/^\s*\[/m)[0] ?? ''
   const windows = text.split(/^\s*\[windows\]\s*$/m)[1]?.split(/^\s*\[/m)[0] ?? ''
@@ -97,7 +103,7 @@ export const codex: Adapter = {
     const config = userConfig()
     const model = req.model ?? config.model
     const args = [
-      'exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--json', '--color', 'never',
+      'exec', '--skip-git-repo-check', ...isolation, '--json', '--color', 'never',
       '--sandbox', req.access === 'write' ? 'workspace-write' : 'read-only',
       '-c', `windows.sandbox="${config.sandbox === 'unelevated' ? 'unelevated' : 'elevated'}"`, '-c', 'approval_policy="never"',
       ...(model ? ['-m', model] : []), ...req.images.flatMap(image => ['-i', image]), '-'

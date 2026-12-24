@@ -43,7 +43,7 @@ Trio araçları kendi kurulum klasörlerinde ve `PATH` içinde arar. Biri "kurul
 - **Kendi hesaplarını kullanır.** Trio resmi araçları değiştirmeden, zaten açık olan oturumunla çalıştırır. Oturum dosyalarını ve anahtarlarını okumaz. Ortam değişkenlerindeki API anahtarlarını araçlara yalnızca ayarlardan açarsan verir.
 - **Kodun sağlayıcılara gider.** İsteğin ve onun için kullanılan proje dosyaları, aracı doğrudan kullandığında olduğu gibi o aracın sağlayıcısına gönderilir.
 - **Araçların koşullarını kontrol et:** [Claude Code](https://code.claude.com/docs/en/legal-and-compliance), [Codex](https://help.openai.com/en/articles/11369540), [Antigravity](https://antigravity.google/terms). Google'ın koşullarında 6. bölüm, komut satırından kullanıma ve üçüncü taraf arayüzlere izin verir; Antigravity'nin ham model aracısı olarak kullanılmasını yasaklar. Trio onu komut satırından, kendi araçları kapalı çalıştırır. O bölümü okuyup kararını kendin ver.
-- **Codex kopyanın dışını okuyabilir.** Denemelerimizde kopyanın dışına yazamadı ve `C:\Users` klasörünü okuyamadı, ama `D:\` gibi başka yerleri okuyabildi.
+- **Codex kopyanın dışını okuyabilir.** Denemelerimizde kopyanın dışına yazamadı, `.ssh` ve `.gitconfig` dosyalarını okuyamadı. `C:\Users` klasörünün bazı bölümlerini ve `D:\` gibi başka yerleri ise okuyabildi.
 
 ## Durum
 

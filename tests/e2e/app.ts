@@ -71,7 +71,7 @@ export async function until(ready: () => unknown, ms = 10_000) {
 /** Sahte araçlara giden çağrılar: hangi araca, hangi bağlamla gidildi. */
 export function calls({ dir }: TestApp) {
   const file = path.join(dir, 'durum.json.log')
-  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map(l => JSON.parse(l) as { provider: string; role: string; args: string[]; prompt: string }) : []
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').slice(0, -1).map(l => JSON.parse(l) as { provider: string; role: string; args: string[]; prompt: string }) : []
 }
 export async function ask({ page }: TestApp, text: string) {
   await page.getByLabel('Mesaj', { exact: true }).fill(text)

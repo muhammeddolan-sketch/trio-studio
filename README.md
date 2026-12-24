@@ -45,7 +45,7 @@ Trio looks for each tool in its default install folder and in `PATH`. If one sho
 - **It uses your own accounts.** Trio runs the official, unmodified command-line tools with the sign-in you already have. It does not read sign-in files or tokens. API keys in your environment are passed to the tools only if you turn that on in Settings.
 - **Your code goes to the providers.** Your request and the project files used for it are sent to that tool's provider, as they are when you use the tool directly.
 - **Check the terms of each tool:** [Claude Code](https://code.claude.com/docs/en/legal-and-compliance), [Codex](https://help.openai.com/en/articles/11369540), [Antigravity](https://antigravity.google/terms). Section 6 of Google's terms allows headless use and third-party interfaces, but not using Antigravity as a raw model proxy. Trio runs it headless with its own tools switched off, so read that section and decide for yourself.
-- **Codex can read outside the copy.** In our tests its sandbox could not write outside the copy or read `C:\Users`, but it could read other folders, such as those on `D:\`.
+- **Codex can read outside the copy.** In our tests its sandbox could not write outside the copy or read `.ssh` and `.gitconfig`. It could read other files, including parts of `C:\Users` and folders on `D:\`.
 
 ## Status
 
