@@ -20,7 +20,7 @@ The interface, code comments and internal docs are in Turkish. Names in the code
 
 ## Requirements
 
-- Windows 10 or 11, 64-bit
+- Windows 11, 64-bit. Windows 10 should work but is untested
 - [Node.js](https://nodejs.org) 24 or newer
 - At least one of [Claude Code](https://code.claude.com/docs), [Codex](https://github.com/openai/codex) and [Antigravity CLI](https://antigravity.google/docs/cli), installed and signed in
 
@@ -35,6 +35,8 @@ npm start
 ```
 
 `npm run package` builds a standalone app in `release/win-unpacked`. There is no installer or ready-made download yet.
+
+`npm install` currently reports security warnings. They all come from `electron-builder`, which is only used for packaging and is not part of the app. The fixes are in its version 27, which is still in alpha.
 
 Trio looks for each tool in its default install folder and in `PATH`. If one shows as "kurulu değil" (not installed), enter the path of its `.exe` under Ayarlar → Sağlayıcılar ve modeller → Program yolu. The `.cmd` files that npm creates do not work there.
 

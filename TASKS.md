@@ -35,3 +35,4 @@ v0.8 ve v0.9 ekranları eksik:
 - [x] Üç gerçek araçla birer küçük dosya değişikliği (`tests/live`)
 - [ ] Gerçek araçlarla ekip, uzun görev, görsel ve limit dolması
 - [ ] Kurulum paketi, ikon, güncellemede veri korunması
+- [ ] electron-builder 27 kararlı olunca yükseltme: kalan 8 güvenlik uyarısı yalnız paketleme aracında

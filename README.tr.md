@@ -18,7 +18,7 @@ Claude Code, OpenAI Codex ve Google Antigravity'yi tek sohbette toplayan Windows
 
 ## Gerekenler
 
-- Windows 10 veya 11, 64 bit
+- Windows 11, 64 bit. Windows 10'da çalışması beklenir ama denenmedi
 - [Node.js](https://nodejs.org) 24 veya üstü
 - [Claude Code](https://code.claude.com/docs), [Codex](https://github.com/openai/codex) ve [Antigravity CLI](https://antigravity.google/docs/cli) araçlarından en az biri kurulu ve oturumu açık
 
@@ -33,6 +33,8 @@ npm start
 ```
 
 `npm run package`, `release/win-unpacked` içinde tek başına çalışan uygulamayı üretir. Kurulum paketi ve hazır indirme henüz yok.
+
+`npm install` şu an güvenlik uyarıları gösterir. Hepsi `electron-builder` paketinden gelir; o yalnızca paketlemede kullanılır, uygulamanın içine girmez. Düzeltmeleri, hâlâ alfa aşamasındaki 27. sürümünde.
 
 Trio araçları kendi kurulum klasörlerinde ve `PATH` içinde arar. Biri "kurulu değil" görünüyorsa Ayarlar → Sağlayıcılar ve modeller → Program yolu alanına `.exe` dosyasının yolunu yaz. npm'in oluşturduğu `.cmd` dosyaları orada çalışmaz.
 
