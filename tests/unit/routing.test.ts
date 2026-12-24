@@ -54,6 +54,15 @@ test('büyük iş tam ekibi önerir, aşamalar sıralıdır', () => {
   assert.deepEqual(route.steps.map(s => [s.stage, s.kind]), [[1, 'plan'], [1, 'plan'], [1, 'design'], [2, 'code'], [3, 'code'], [4, 'review'], [4, 'test']])
 })
 
+test('skill seçimi: yalnız bilinen ad tanınır, yerleşik komut öndedir', () => {
+  const list = agents.list()
+  const skill = parseInput('/arayuz-kur @Codex butonu düzelt', list, ['arayuz-kur', 'plan'])
+  assert.deepEqual([skill.skill, skill.command, skill.text, skill.providers], ['arayuz-kur', null, 'butonu düzelt', ['codex']])
+  assert.deepEqual([parseInput('/plan x', list, ['plan']).command, parseInput('/plan x', list, ['plan']).skill], ['plan', null])
+  assert.deepEqual([parseInput('/bilinmeyen x', list, ['a']).skill, parseInput('/bilinmeyen x', list, ['a']).text], [null, '/bilinmeyen x'])
+  assert.match(parseInput('/arayuz-kur', list, ['arayuz-kur']).text, /^arayuz-kur skill'ini bu projede uygula/)
+})
+
 test('anma ve eğik çizgi komutları', () => {
   const p = parseInput('/fix @Codex @frontend şu @bilinmeyen butonu düzelt', agents.list())
   assert.equal(p.command, 'fix')

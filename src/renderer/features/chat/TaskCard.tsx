@@ -17,7 +17,7 @@ const text = (value: unknown) => (typeof value === 'string' ? value : '')
 function describe({ type, data }: TaskEvent): { icon: IconName; label: string; detail?: string; tone?: 'bad' | 'warn' | 'good' } | null {
   switch (type) {
     case 'tool': return { icon: toolIcons[text(data.action)] ?? 'tool', label: toolNames[text(data.action)] ?? 'Araç', detail: text(data.target), tone: /error|fail|denied/.test(text(data.status)) ? 'bad' : undefined }
-    case 'context': return { icon: 'file', label: `${(data.files as unknown[]).length} dosya verildi`, detail: (data.files as (string | { path: string })[]).map(f => baseName(typeof f === 'string' ? f : f.path)).join(', ') }
+    case 'context': return data.skill ? { icon: 'book', label: 'Skill verildi', detail: text(data.skill) } : { icon: 'file', label: `${(data.files as unknown[]).length} dosya verildi`, detail: (data.files as (string | { path: string })[]).map(f => baseName(typeof f === 'string' ? f : f.path)).join(', ') }
     case 'switch': return { icon: 'branch', label: text(data.text), tone: 'warn' }
     case 'warning': return { icon: 'alert', label: text(data.text), tone: 'warn' }
     case 'error': return { icon: 'alert', label: text(data.text), tone: 'bad' }

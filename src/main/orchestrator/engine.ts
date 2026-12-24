@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import type { ActionKind, Approval, Attachment, Checkpoint, CheckpointFile, Project, ProviderId, Route, RoutePreview, SelectedFile, SendInput, StepKind, Task, TaskEvent, TaskEventType, TaskStatus, TaskStep } from '../../shared/types/domain.ts'
+import type { ActionKind, Approval, Attachment, Checkpoint, CheckpointFile, Project, ProviderId, Route, RoutePreview, SelectedFile, SendInput, Skill, StepKind, Task, TaskEvent, TaskEventType, TaskStatus, TaskStep } from '../../shared/types/domain.ts'
 import { providerNames } from '../../shared/constants/settings.ts'
 import { clip, oneLine } from '../../shared/text.ts'
 import type { Agents } from '../agents/agents.ts'
@@ -18,6 +18,7 @@ import type { Bus } from '../services/bus.ts'
 import { titleFrom, type Conversations } from '../services/conversations.ts'
 import type { Processes } from '../services/processes.ts'
 import type { SettingsService } from '../services/settings.ts'
+import type { Skills } from '../skills/skills.ts'
 import { choose, type Choice } from './policy.ts'
 import { buildPrompt, diffText } from './prompt.ts'
 import { applyBlock, parseFileBlocks, parseRequests, parseVerdict } from './protocol.ts'
@@ -38,6 +39,7 @@ export interface EngineDeps {
   workspaces: Workspaces
   indexer: Indexer
   processes: Processes
+  skills: Skills
   attachmentPath: (attachment: Attachment) => string
   /** Obsidian notlarından göreve uyan bölüm. */
   notes: (project: Project, text: string) => Promise<string | null>
@@ -49,6 +51,7 @@ export interface EngineDeps {
 interface Options {
   text: string
   command: SlashCommand | null
+  skill: string | null
   attachments: Attachment[]
   files: string[]
   excluded: string[]
@@ -68,6 +71,8 @@ interface Run {
   pause: boolean
   files: SelectedFile[]
   workspace: Workspace | null
+  /** Çalışma klasörüne taşınan skill'ler: aynı anda çalışan adımlar tek kopyayı paylaşır. */
+  copies: Map<string, Promise<void>>
 }
 
 const active: TaskStatus[] = ['queued', 'preparing', 'running', 'approval', 'quota', 'paused', 'recovery']
@@ -147,7 +152,8 @@ export class Engine {
 
   #route(projectId: string, input: Pick<SendInput, 'text' | 'teamId' | 'agentId' | 'files' | 'skip'>) {
     const agents = this.#d.agents.available(projectId)
-    const { parsed, route } = routeMessage(input.text, { agents, teams: this.#d.agents.teams(), teamId: input.teamId, agentId: input.agentId, hasFiles: input.files.length > 0 })
+    const skills = input.text.trim().startsWith('/') ? this.#d.skills.list(this.#d.projects.get(projectId).path).map(s => s.name) : []
+    const { parsed, route } = routeMessage(input.text, { agents, skills, teams: this.#d.agents.teams(), teamId: input.teamId, agentId: input.agentId, hasFiles: input.files.length > 0 })
     const steps = route.steps.filter((_, i) => !input.skip.includes(i))
     if (!steps.length) throw new Error('En az bir uzman seçili olmalı.')
     return { parsed, route: { ...route, steps, write: route.write && steps.some(s => writes(s, agents)) } }
@@ -164,7 +170,7 @@ export class Engine {
   preview(projectId: string, input: Omit<SendInput, 'id' | 'conversationId' | 'priority' | 'dependsOn' | 'excluded'>): RoutePreview {
     const { parsed, route } = this.#route(projectId, { ...input, skip: [] })
     return {
-      route, command: parsed.command,
+      route, command: parsed.command, skill: parsed.skill,
       steps: route.steps.map(step => {
         const choice = this.#choose(step.agentId, route, input, step)
         return {
@@ -191,7 +197,7 @@ export class Engine {
     const replyId = newId()
     const agents = new Map(this.#d.agents.list().map(a => [a.id, a]))
     const options: Options = {
-      text: text || 'Ekteki dosyayı incele.', command: parsed.command, attachments: input.attachments, files: input.files, excluded: input.excluded,
+      text: text || 'Ekteki dosyayı incele.', command: parsed.command, skill: parsed.skill, attachments: input.attachments, files: input.files, excluded: input.excluded,
       provider: input.provider, model: input.model, kept: false, rounds: 0, verifyLater: false
     }
     db.tx(() => {
@@ -316,7 +322,7 @@ export class Engine {
 
   async #run(task: Task) {
     const options = this.#options(task.id)
-    const run: Run = { task, options, project: this.#d.projects.get(task.projectId), abort: new AbortController(), claims: new Set(), pause: false, files: [], workspace: null }
+    const run: Run = { task, options, project: this.#d.projects.get(task.projectId), abort: new AbortController(), claims: new Set(), pause: false, files: [], workspace: null, copies: new Map() }
     this.#running.set(task.id, run)
     let keep = false
     try {
@@ -324,6 +330,7 @@ export class Engine {
       this.#d.conversations.edit(task.replyId, { status: 'streaming' })
       if (task.route.project && !(await this.#prepare(run))) { keep = options.kept; return }
       this.#set(task.id, { status: 'running' })
+      if (options.skill && !options.kept) this.#event(task.id, 'context', { skill: options.skill })
       const stages = [...new Set(task.steps.map(s => s.stage))].sort((a, b) => a - b)
       for (const stage of stages) {
         const steps = run.task.steps.filter(s => s.stage === stage && s.status === 'waiting')
@@ -374,7 +381,10 @@ export class Engine {
     }
     if (run.files.length) this.#event(task.id, 'context', { files: run.files })
     run.workspace = this.#d.workspaces.acquire(project, task.id)
-    if (!options.kept) await run.workspace.sync(abort.signal)
+    if (!options.kept) {
+      fs.rmSync(path.join(run.workspace.dir, attachmentDir), { recursive: true, force: true, maxRetries: 3 })
+      await run.workspace.sync(abort.signal)
+    }
     if (abort.signal.aborted) throw new ProviderError('cancelled', 'İptal edildi.')
     const locked = run.workspace.skipped.filter(s => s.reason !== 'gizli')
     if (locked.length) this.#event(task.id, 'warning', { text: `Asistana verilmeyen dosyalar: ${locked.slice(0, 5).map(s => `${s.path} (${s.reason})`).join(', ')}` })
@@ -388,7 +398,7 @@ export class Engine {
     return ranked ?? options.files.map((p): SelectedFile => ({ path: p, score: 100, reason: 'elle eklendi', size: 0, pinned: true }))
   }
 
-  async #prompt(run: Run, step: TaskStep, provider: ProviderId, access: 'none' | 'read' | 'write', problem: string | null) {
+  async #prompt(run: Run, step: TaskStep, provider: ProviderId, cwd: string, access: 'none' | 'read' | 'write', problem: string | null) {
     const { options, project, task, workspace } = run
     const { settings, conversations, memory, providers } = this.#d
     const tools = providers.hasFiles(provider)
@@ -405,7 +415,7 @@ export class Engine {
       left -= content?.length ?? 0
       return { ...f, content: left < 0 ? undefined : content }
     }))
-    const images = this.#images(run, provider)
+    const images = this.#images(run, provider, cwd)
     const attachments = options.attachments.filter(a => a.kind === 'file').map(a => ({ name: a.name, content: clip(fs.readFileSync(this.#d.attachmentPath(a), 'utf8'), 20_000) }))
     const edits = step.kind === 'review' && task.route.write ? await this.#pendingDiff(run) : null
     return {
@@ -413,7 +423,7 @@ export class Engine {
       text: buildPrompt({
         agent: this.#d.agents.get(step.agentId), kind: step.kind, request: options.text, projectName: project.name, access, tools, rules,
         memories: settings.get('memory.enabled') ? memory.relevant(project.id, options.text, access === 'none' ? 3 : settings.get('memory.items')) : [],
-        notes: access === 'none' ? null : await this.#d.notes(project, options.text).catch(() => null),
+        notes: access === 'none' ? null : await this.#d.notes(project, options.text).catch(() => null), ...await this.#skills(run, cwd, tools && access !== 'none'),
         history: [...older, ...recent].filter(m => m.id !== reply.id), files: withContent,
         previous: run.task.steps.filter(s => s.status === 'succeeded' && s.stage < step.stage && s.text).map(s => ({ name: s.agentName, text: s.text })),
         diff: edits, problem, images: images.map(i => i.shown), attachments
@@ -422,16 +432,38 @@ export class Engine {
   }
 
   /** Görseli çalışma klasörüne koyar: Claude yalnız kendi klasöründeki dosyayı açabilir. */
-  #images(run: Run, provider: ProviderId) {
+  #images(run: Run, provider: ProviderId, cwd: string) {
     const images = run.options.attachments.filter(a => a.kind === 'image')
     if (!images.length || provider === 'antigravity') return []
-    const dir = path.join(run.workspace?.dir ?? path.join(this.#d.emptyDir, run.task.id), attachmentDir)
+    const dir = path.join(cwd, attachmentDir)
     fs.mkdirSync(dir, { recursive: true })
     return images.map(a => {
       const name = path.basename(this.#d.attachmentPath(a))
       fs.copyFileSync(this.#d.attachmentPath(a), path.join(dir, name))
       return { full: path.join(dir, name), shown: `${attachmentDir}/${name}` }
     })
+  }
+
+  /** Skill'ler çalışma klasörüne kopyalanır: araç asıl klasöre yazamaz, kopya farka girmez. */
+  async #skills(run: Run, cwd: string, readable: boolean) {
+    const auto = readable ? this.#d.settings.get('skills.auto') : []
+    const { skill: name } = run.options
+    if (!name && !auto.length) return { skill: null, skills: [] }
+    const all = this.#d.skills.list(run.project.path)
+    const chosen = all.find(s => s.name === name)
+    if (name && !chosen) throw new ProviderError('unknown', `"${name}" adlı skill artık yok.`)
+    const available = all.filter(s => s !== chosen && !s.manual && auto.includes(s.dir))
+    const at = (s: Skill) => `${attachmentDir}/skill/${s.name.replaceAll(':', '-')}`
+    if (readable) await Promise.all([...(chosen ? [chosen] : []), ...available].map(s => {
+      const target = path.join(cwd, at(s))
+      const copy = run.copies.get(target) ?? this.#d.skills.copy(s, target)
+      run.copies.set(target, copy)
+      return copy
+    }))
+    return {
+      skill: chosen ? { name: chosen.name, text: clip(this.#d.skills.text(chosen), 60_000), dir: readable ? at(chosen) : null, source: chosen.dir } : null,
+      skills: available.map(s => ({ name: s.name, description: s.description, file: `${at(s)}/SKILL.md` }))
+    }
   }
 
   async #rules(workspace: Workspace | null) {
@@ -473,9 +505,9 @@ export class Engine {
       const release = await this.#turn(provider, abort.signal, () => this.#event(task.id, 'stage', { text: `${providerNames[provider]} sırası bekleniyor` }, step.id))
       try {
         this.#setStep(task.id, step.id, { status: 'running', provider, model: choice.model, started_at: Date.now(), text: '', error: null })
-        const prompt = await this.#prompt(run, step, provider, access, problem)
         // Kendi dosya aracı olmayan asistan kopyada açılmaz: agy, açıldığı klasördeki kancaları ve MCP sunucularını sormadan çalıştırıyor.
-        const cwd = run.workspace && providers.hasFiles(provider) ? run.workspace.dir : this.#scratch(task.id)
+        const cwd = run.workspace && providers.hasFiles(provider) ? run.workspace.dir : this.#scratch(task.id, step.id)
+        const prompt = await this.#prompt(run, step, provider, cwd, access, problem)
         const result = await providers.run(provider, {
           prompt: prompt.text, cwd, access, model: choice.model, images: prompt.images, signal: abort.signal, timeoutMs: settings.get('tasks.timeoutMinutes') * 60_000
         }, live.emit)
@@ -501,8 +533,8 @@ export class Engine {
     }
   }
 
-  #scratch(taskId: string) {
-    const dir = path.join(this.#d.emptyDir, taskId)
+  #scratch(taskId: string, stepId: string) {
+    const dir = path.join(this.#d.emptyDir, taskId, stepId)
     fs.mkdirSync(dir, { recursive: true })
     return dir
   }

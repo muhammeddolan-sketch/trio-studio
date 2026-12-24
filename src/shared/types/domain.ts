@@ -188,6 +188,7 @@ export interface SendInput {
 export interface RoutePreview {
   route: Route
   command: string | null
+  skill: string | null
   steps: { agentId: string; agentName: string; kind: StepKind; stage: number; provider: ProviderId; model: string | null; left: number | null; note: string | null; blocked: boolean }[]
 }
 
@@ -295,6 +296,16 @@ export interface ProviderInfo {
   version: string | null
   models: ModelInfo[]
   files: boolean
+}
+
+export interface Skill {
+  /** Klasör yolu; ayar skill'i bununla tanır. */
+  dir: string
+  name: string
+  description: string
+  source: 'claude' | 'agents' | 'codex' | 'gemini' | 'project'
+  /** Yazarı, modelin kendiliğinden seçmesini kapatmış. */
+  manual: boolean
 }
 
 export interface FileEntry {

@@ -183,7 +183,7 @@ else {
     try {
       studio = createStudio({
         dir, indexWorker: pathToFileURL(path.join(here, 'indexWorker.js')), trash: file => shell.trashItem(file),
-        fakeCli: testCli ? JSON.parse(testCli) : null,
+        fakeCli: testCli ? JSON.parse(testCli) : null, home: testCli ? path.join(testDir, 'ev') : undefined,
         notify: (title, body, projectId) => {
           // isSupported() Başlat menüsüne bu exe'yi gösteren kısayol yazar; test buna hiç uğramaz.
           if (testDir || window?.isFocused() || !Notification.isSupported()) return

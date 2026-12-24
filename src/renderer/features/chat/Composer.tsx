@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { providerIds, providerNames } from '../../../shared/constants/settings.ts'
 import type { ProviderId, RoutePreview, SelectedFile } from '../../../shared/types/domain.ts'
 import { Brand, FileIcon, Icon, ProviderMark, type IconName } from '../../components/icons.tsx'
 import { attempt, IconButton, Select, toast, type Option } from '../../components/ui.tsx'
-import { useDebounced } from '../../hooks/use.ts'
+import { useDebounced, useQuery } from '../../hooks/use.ts'
 import type { Mode } from '../../layouts/Shell.tsx'
 import { call } from '../../lib/api.ts'
 import { baseName, busyStatuses, kindNames } from '../../lib/format.ts'
@@ -48,18 +49,26 @@ export function Composer({ mode }: { mode: Mode }) {
 
   // ── @ ve / tamamlama ──
   const before = text.slice(0, caret)
-  const token = before.match(/^\/[a-z]*$/)?.[0] ?? before.match(/(?:^|\s)(@[\p{L}\p{N}-]*)$/u)?.[1] ?? null
+  const token = before.match(/^\/[\w.:-]*$/)?.[0] ?? before.match(/(?:^|\s)(@[\p{L}\p{N}-]*)$/u)?.[1] ?? null
   const lower = (s: string) => s.toLocaleLowerCase('tr')
+  // Yeni kurulan skill hemen görünsün diye liste her "/" yazılışında okunur.
+  const slashing = text.startsWith('/')
+  const [skills] = useQuery(async () => (slashing ? await call('skills.list', { projectId: project.id }) : []), [slashing, project.id])
   const suggestions: Suggestion[] = !token || token === hidden ? [] : token[0] === '/'
-    ? slash.filter(([name]) => name.startsWith(token.slice(1))).map(([name, hint]) => ({ insert: `/${name}`, label: `/${name}`, hint, icon: 'command' }))
+    ? [...slash.filter(([name]) => name.startsWith(token.slice(1))).map(([name, hint]) => ({ insert: `/${name}`, label: `/${name}`, hint, icon: 'command' as const })),
+      // Adı yazılanla başlayanlar üstte: "/s" yazan önce onları arıyordur.
+      ...(skills ?? []).filter(k => k.name.toLowerCase().includes(token.slice(1).toLowerCase()) && !slash.some(([name]) => name === k.name))
+        .sort((a, b) => Number(b.name.toLowerCase().startsWith(token.slice(1).toLowerCase())) - Number(a.name.toLowerCase().startsWith(token.slice(1).toLowerCase()))).map(k => ({ insert: `/${k.name}`, label: `/${k.name}`, hint: k.description || 'Skill', icon: 'book' as const }))]
     : [...providerIds.map(p => ({ insert: `@${providerNames[p]}`, label: providerNames[p], hint: 'Bu araçla çalış', provider: p })), { insert: '@ekip', label: 'Ekip', hint: 'Birden fazla uzman', icon: 'users' as const },
       ...usable.map(a => ({ insert: `@${a.slug}`, label: a.name, hint: a.description, provider: a.provider }))].filter(s => lower(s.insert).slice(1).startsWith(lower(token).slice(1)) || lower(s.label).startsWith(lower(token).slice(1)))
   const active = Math.min(at, suggestions.length - 1)
   useEffect(() => setAt(0), [token])
   const pick = (s: Suggestion) => {
     const head = text.slice(0, caret - token!.length) + s.insert + ' '
-    editDraft({ text: head + text.slice(caret).replace(/^ /, '') })
-    requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(head.length, head.length); setCaret(head.length) })
+    // İmleç metinle aynı anda taşınır: sonraki kareyi beklerse arada yazılan harfler sona düşer.
+    flushSync(() => { editDraft({ text: head + text.slice(caret).replace(/^ /, '') }); setCaret(head.length) })
+    input.current?.focus()
+    input.current?.setSelectionRange(head.length, head.length)
   }
 
   useLayoutEffect(() => {
@@ -119,6 +128,7 @@ export function Composer({ mode }: { mode: Mode }) {
       <button key={s.insert} id={`oneri-${i}`} type="button" role="option" aria-selected={i === active} tabIndex={-1} ref={el => { if (i === active) el?.scrollIntoView({ block: 'nearest' }) }} onPointerDown={e => { e.preventDefault(); pick(s) }}>
         {s.provider ? <ProviderMark id={s.provider} /> : <Icon name={s.icon!} size={14} />}<b>{s.label}</b><small>{s.hint}</small></button>)}</div>}
     {steps.length > 0 && <div className="route" aria-label="Çalışacak uzmanlar">
+      {plan!.route.skill && <span className="chip" data-tip="Bu görevde kullanılacak skill"><Icon name="book" size={12} />{plan!.route.skill}</span>}
       {steps.map((s, i) => { const off = draft.skip.includes(i); return <button key={i} type="button" className="chip" data-off={off || undefined} aria-pressed={team ? !off : undefined} disabled={!team}
         data-tip={[kindNames[s.kind], providerNames[s.provider] + (s.model ? ` ${s.model}` : ''), s.left !== null ? `%${Math.round(s.left)} kota` : '', s.note, team ? (off ? 'Eklemek için tıkla' : 'Atlamak için tıkla') : ''].filter(Boolean).join(' · ')} onClick={() => flip(i)}>
         <ProviderMark id={s.provider} />{s.agentName}{s.blocked && <Icon name="alert" size={12} />}</button> })}
@@ -133,7 +143,7 @@ export function Composer({ mode }: { mode: Mode }) {
           <button type="button" aria-label={`${baseName(f.path)}: çıkar`} onClick={() => dropFile(f.path)}><Icon name="close" size={11} /></button></span>)}
       </div>}
       <textarea id="istek" ref={input} rows={1} value={text} disabled={blocked} aria-label="Mesaj" role="combobox" aria-expanded={suggestions.length > 0} aria-controls="oneriler" aria-activedescendant={suggestions.length ? `oneri-${active}` : undefined}
-        placeholder={project.missing ? 'Proje klasörü yerinde değil' : project.archivedAt ? 'Arşivdeki projede yeni görev başlatılamaz' : 'Ne yapalım? @ ile uzman, / ile komut'}
+        placeholder={project.missing ? 'Proje klasörü yerinde değil' : project.archivedAt ? 'Arşivdeki projede yeni görev başlatılamaz' : 'Ne yapalım? @ ile uzman, / ile komut veya skill'}
         onChange={e => { editDraft({ text: e.target.value }); setCaret(e.target.selectionStart); setHidden('') }} onSelect={e => setCaret(e.currentTarget.selectionStart)} onKeyDown={keys}
         onPaste={e => { if (e.clipboardData.files.length) { e.preventDefault(); void paste(e.clipboardData) } }} />
       <footer>

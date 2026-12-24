@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { homedir } from 'node:os'
 import path from 'node:path'
 import type { Checkpoint, Task } from '../../shared/types/domain.ts'
 import { Agents } from '../agents/agents.ts'
@@ -15,6 +16,7 @@ import { Files } from '../projects/files.ts'
 import { Projects } from '../projects/projects.ts'
 import { Providers } from '../providers/registry.ts'
 import type { Command } from '../providers/types.ts'
+import { Skills } from '../skills/skills.ts'
 import { Attachments } from './attachments.ts'
 import { Bus } from './bus.ts'
 import { Conversations } from './conversations.ts'
@@ -28,6 +30,8 @@ export interface StudioOptions {
   notify: (title: string, body: string, projectId: string) => void
   /** Yalnız testlerde: üç aracın yerine geçen betik. */
   fakeCli?: Command | null
+  /** Araçların kendi ayarlarının durduğu kullanıcı klasörü. Testte gerçek klasöre bakılmaz. */
+  home?: string
 }
 
 /** Electron'dan bağımsız çekirdek. Pencere kapanırken ve testte aynı biçimde kurulur. */
@@ -51,14 +55,15 @@ export function createStudio(options: StudioOptions) {
   const terminals = new Terminals(bus)
   const attachments = new Attachments(at('ekler'))
   const obsidian = new Obsidian(db, bus, settings, permissions)
+  const skills = new Skills(options.home ?? homedir())
   const engine = new Engine({
-    db, bus, settings, projects, conversations, agents, memory, checkpoints, permissions, providers, workspaces, indexer, processes,
+    db, bus, settings, projects, conversations, agents, memory, checkpoints, permissions, providers, workspaces, indexer, processes, skills,
     attachmentPath: a => attachments.path(a), notes: (project, text) => obsidian.context(project, text),
     finished: (_task: Task, _checkpoints: Checkpoint[]) => {}, notify: options.notify, emptyDir: at('bos')
   })
 
   return {
-    dir, db, bus, settings, projects, conversations, memory, agents, permissions, checkpoints, files, providers, indexer, processes, terminals, attachments, obsidian, engine, workspaces,
+    dir, db, bus, settings, projects, conversations, memory, agents, permissions, checkpoints, files, providers, indexer, processes, terminals, attachments, obsidian, engine, workspaces, skills,
     corruptFile, restoredFrom,
 
     start() {

@@ -19,7 +19,7 @@ export interface Draft {
 export const emptyDraft: Draft = { text: '', files: [], excluded: [], attachments: [], teamId: null, agentId: null, provider: null, model: null, skip: [] }
 
 export type SettingsPage =
-  | 'general' | 'appearance' | 'providers' | 'agents' | 'teams' | 'quota' | 'memory' | 'index' | 'permissions' | 'tasks' | 'terminal' | 'shortcuts' | 'notifications' | 'storage' | 'about'
+  | 'general' | 'appearance' | 'providers' | 'agents' | 'teams' | 'quota' | 'memory' | 'index' | 'permissions' | 'skills' | 'tasks' | 'terminal' | 'shortcuts' | 'notifications' | 'storage' | 'about'
 export type View =
   | { kind: 'settings'; page: SettingsPage } | { kind: 'palette'; mode: 'commands' | 'files' } | { kind: 'projects' } | { kind: 'project' }
   | { kind: 'file'; path: string; line?: number } | { kind: 'change'; checkpointId: string; fileId?: number } | null

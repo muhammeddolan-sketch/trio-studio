@@ -7,19 +7,22 @@ export type SlashCommand = (typeof commands)[number]
 
 export interface Parsed {
   command: SlashCommand | null
-  /** Komut ve anmalar çıkarılmış istek. */
+  /** Mesajın başında "/ad" ile seçilen skill. Yerleşik komut aynı adı taşıyorsa komut geçer. */
+  skill: string | null
+  /** Komut, skill ve anmalar çıkarılmış istek. */
   text: string
   providers: ProviderId[]
   agents: Agent[]
   team: boolean
 }
 
-export function parseInput(raw: string, agents: Agent[]): Parsed {
+export function parseInput(raw: string, agents: Agent[], skills: string[] = []): Parsed {
   let text = raw.trim()
-  const name = text.match(/^\/([a-z]+)(?=\s|$)/)?.[1]
+  const name = text.match(/^\/([\w.:-]+)(?=\s|$)/)?.[1]
   const command = commands.find(c => c === name) ?? null
-  if (command) text = text.slice(command.length + 1).trim()
-  const parsed: Parsed = { command, text, providers: [], agents: [], team: false }
+  const skill = command ? null : skills.find(s => s === name) ?? null
+  if (command ?? skill) text = text.slice(name!.length + 1).trim() || (skill ? `${skill} skill'ini bu projede uygula.` : '')
+  const parsed: Parsed = { command, skill, text, providers: [], agents: [], team: false }
   parsed.text = text.replace(/(^|\s)@([\p{L}\p{N}-]+)/gu, (all, space: string, handle: string) => {
     const key = fold(handle)
     const provider = providerIds.find(p => p === key)
@@ -67,6 +70,7 @@ export interface RouteOptions {
   teamId?: string | null
   agentId?: string | null
   hasFiles?: boolean
+  skills?: string[]
 }
 
 export interface RouteResult {
@@ -76,7 +80,7 @@ export interface RouteResult {
 
 /** Kural tabanlıdır; hiçbir model çağrısı harcamaz. Kullanıcı göndermeden önce sonucu görür ve değiştirebilir. */
 export function routeMessage(raw: string, options: RouteOptions): RouteResult {
-  const parsed = parseInput(raw, options.agents)
+  const parsed = parseInput(raw, options.agents, options.skills)
   const t = fold(parsed.text)
   const polite = rx.polite.test(t)
   const limited = t.replace(rx.limit, ' ')

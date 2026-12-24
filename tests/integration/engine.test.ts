@@ -192,6 +192,40 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
     assert.equal(readText(s.root, 'src/login.js'), 'yeni\n')
   })
 
+  it('seçilen skill bütün araçlara gider; klasörü yalnız dosya açabilen araca kopyalanır, projeye yazılmaz', async () => {
+    const s = await studio(base)
+    const header = '---\ndescription: Düğme kuralları\n---\n'
+    writeFiles(path.join(s.dir, 'ev'), { '.claude/skills/dugme/SKILL.md': `${header}Düğme YEŞİL olur.`, '.claude/skills/dugme/ref/renk.md': 'yeşil', '.agents/skills/oteki/SKILL.md': `${header}ÖTEKİ METİN` })
+    s.settings.set('skills.auto', s.skills.list(null).map(k => k.dir))
+    const seen: Record<string, any> = {}
+    for (const provider of ['claude', 'codex', 'antigravity'] as const) {
+      const task = await s.wait(s.send(`/dugme sunucu dosyasını düzelt [yaz:src/login.js=${provider}]`, { provider }).id)
+      assert.equal(task.status, 'succeeded', task.error ?? '')
+      seen[provider] = s.calls().at(-1)
+      assert.match(seen[provider].prompt, /## Seçilen skill: dugme[^]*<skill>\nDüğme YEŞİL olur\.\n<\/skill>/)
+      assert.ok(!seen[provider].prompt.includes('ÖTEKİ METİN'), 'kendiliğinden skill metni isteğe eklenmez')
+      assert.ok(s.engine.events(task.id).some(e => e.type === 'context' && e.data.skill === 'dugme'))
+      if (provider !== 'antigravity') assert.ok(fs.existsSync(path.join(seen[provider].cwd, '.trio-ek/skill/dugme/ref/renk.md')), 'skill dosyaları kopyada durur')
+    }
+    assert.match(seen.codex.prompt, /- oteki: Düğme kuralları → \.trio-ek\/skill\/oteki\/SKILL\.md/)
+    assert.ok(!seen.antigravity.prompt.includes('.trio-ek'), 'dosya açamayan araca yol verilmez')
+    assert.ok(!fs.existsSync(path.join(s.root, '.trio-ek')))
+    // Skill seçilmeyen sonraki görev eskisinin dosyalarını görmez.
+    s.settings.set('skills.auto', [])
+    await s.wait(s.send('sunucu dosyasını düzelt [yaz:src/login.js=son]', { provider: 'claude' }).id)
+    assert.ok(!fs.existsSync(path.join(s.calls().at(-1).cwd, '.trio-ek')))
+  })
+
+  it('görev beklerken silinen skill açık hatayla durur', async () => {
+    const s = await studio(base)
+    writeFiles(path.join(s.dir, 'ev'), { '.claude/skills/gecici/SKILL.md': 'metin' })
+    const first = s.send('merhaba [bekle:500]')
+    const { id } = s.send('/gecici sunucu dosyasını düzelt', { conversationId: first.conversationId })
+    fs.rmSync(path.join(s.dir, 'ev'), { recursive: true })
+    const task = await s.wait(id)
+    assert.deepEqual([task.status, task.error], ['failed', '"gecici" adlı skill artık yok.'])
+  })
+
   it('onaylı doğrulama başarısızsa bir kez düzeltir, yine olmazsa söyler', async () => {
     const s = await studio(base)
     s.projects.update(s.project.id, { settings: { verify: [{ id: 'v', command: `node -e "process.exit(require('fs').readFileSync('src/login.js','utf8').includes('düzeltildi')?0:1)"`, approved: true, auto: true }] } })

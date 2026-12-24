@@ -24,6 +24,7 @@ export function SettingsDialog({ page }: { page: SettingsPage }) {
         {page === 'providers' && <ProvidersPage />}
         {page === 'agents' && <AgentsPage />}
         {page === 'teams' && <TeamsPage />}
+        {page === 'skills' && <SkillsPage />}
         {page === 'shortcuts' && <ShortcutsPage />}
         {page === 'storage' && <StoragePage />}
         {page === 'about' && <AboutPage />}
@@ -82,6 +83,25 @@ function PathRow({ id, found }: { id: ProviderId; found: string | null }) {
   const [text, setText] = useState(saved ?? '')
   const commit = async () => { if ((text.trim() || null) === saved) return; await saveSetting(`providers.${id}.path`, text.trim() || null); await attempt(async () => { await call('providers.discover') }) }
   return <div className="setting"><span>Program yolu</span><Input className="path-input" value={text} placeholder={found ?? 'Kendiliğinden bulunur'} aria-label="Program yolu" onChange={e => setText(e.target.value)} onBlur={commit} /></div>
+}
+
+const skillSources = { claude: 'Claude', agents: 'Ortak (.agents)', codex: 'Codex', gemini: 'Antigravity', project: 'Bu proje' }
+function SkillsPage() {
+  const projectId = app.use(s => s.projectId)
+  const auto = app.use(s => s.settings['skills.auto'])
+  // Açık olanlar sayfa açılınca üste gelir; işaretledikçe satırlar yer değiştirmez.
+  const [skills] = useQuery(async () => (await call('skills.list', { projectId })).sort((a, b) => Number(auto.includes(b.dir)) - Number(auto.includes(a.dir))), [projectId])
+  const [query, setQuery] = useState('')
+  if (!skills) return <Loading />
+  const wanted = query.trim().toLocaleLowerCase('tr')
+  const shown = skills.filter(k => `${k.name} ${k.description}`.toLocaleLowerCase('tr').includes(wanted))
+  return <>
+    <p className="faint">Antigravity dosya açamadığı için yalnız senin seçtiğin skill'in ana metnini görür. Betikler ancak komut onayınla çalışır.</p>
+    {skills.length > 0 && <Input aria-label="Skill ara" placeholder={`${skills.length} skill içinde ara`} value={query} onChange={e => setQuery(e.target.value)} />}
+    {shown.map(k => <div key={k.dir} className="setting"><span>{k.name}<small className="clamp" title={k.description}>{skillSources[k.source]}{k.description && ` · ${k.description}`}</small></span>
+      {k.manual ? <small>Yalnız / ile</small> : <Switch label={`${k.name}: kendiliğinden kullanılsın`} checked={auto.includes(k.dir)} onChange={on => saveSetting('skills.auto', on ? [...auto, k.dir] : auto.filter(d => d !== k.dir))} />}</div>)}
+    {!shown.length && <p className="faint">{skills.length ? 'Eşleşen skill yok' : "Skill bulunamadı. Araçlardan birine skill kurunca burada görünür."}</p>}
+  </>
 }
 
 function ShortcutsPage() {

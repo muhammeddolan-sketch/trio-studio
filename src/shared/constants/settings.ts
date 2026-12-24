@@ -66,6 +66,7 @@ export const settingDefs = {
   'obsidian.vault': def<string | null>(null, text()),
   'obsidian.autoWrite': def(false, s.boolean()),
   'obsidian.qmd': def(true, s.boolean()),
+  'skills.auto': def<string[]>([], s.array(s.string(400, 1), 40)),
   'terminal.shell': def('powershell.exe', s.oneOf('powershell.exe', 'pwsh.exe', 'cmd.exe') as Schema<string>),
   'terminal.fontSize': def(13, s.int(9, 28)),
   'editor.fontSize': def(13, s.int(9, 28)),
