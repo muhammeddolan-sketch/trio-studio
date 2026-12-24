@@ -26,7 +26,11 @@ export async function openApp(files: Record<string, string> = {}, live = false):
   const launch = async () => {
     const env = Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && k !== 'ELECTRON_RUN_AS_NODE')) as Record<string, string>
     const app = await _electron.launch({ ...(exe ? { executablePath: exe } : { args: [root] }), cwd: root, env: { ...env, TRIO_USER_DATA: path.join(dir, 'veri'), ...(live ? {} : { TRIO_TEST_CLI: JSON.stringify({ file: 'node', prefix: [path.join(root, 'tests/fakes/cli.mjs'), state] }) }) } })
-    await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }) }, test.project)
+    // Görev sürerken kapanış onay sorar; yanıtsız kalırsa test asılı kalır. Yanıt: Durdur ve kapat.
+    await app.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
+      dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false })
+    }, test.project)
     // İlk açılışta v0.2 ayarlarını okuyan gizli pencere de vardır.
     const isMain = (p: Page) => p.url().startsWith('app://')
     let page = app.windows().find(isMain)

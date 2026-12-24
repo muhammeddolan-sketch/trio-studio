@@ -185,7 +185,8 @@ else {
         dir, indexWorker: pathToFileURL(path.join(here, 'indexWorker.js')), trash: file => shell.trashItem(file),
         fakeCli: testCli ? JSON.parse(testCli) : null,
         notify: (title, body, projectId) => {
-          if (window?.isFocused() || !Notification.isSupported() || testDir) return
+          // isSupported() Başlat menüsüne bu exe'yi gösteren kısayol yazar; test buna hiç uğramaz.
+          if (testDir || window?.isFocused() || !Notification.isSupported()) return
           const notification = new Notification({ title, body })
           notification.on('click', () => { window?.show(); window?.focus(); send({ type: 'toast', kind: 'info', text: `${title}: ${studio.projects.get(projectId).name}` }) })
           notification.show()
