@@ -1,0 +1,47 @@
+import type { SettingKey } from '../../../shared/constants/settings.ts'
+import type { IconName } from '../../components/icons.tsx'
+import type { SettingsPage } from '../../stores/app.ts'
+
+export type Field = { key: SettingKey; label: string; hint?: string } & (
+  | { type: 'switch' }
+  | { type: 'number'; min: number; max: number; unit?: string }
+  | { type: 'choice'; options: [value: string | number, label: string, hint?: string][] }
+)
+const verdicts: [string, string][] = [['ask', 'Sor'], ['deny', 'İzin verme']]
+
+export const settingsPages: Record<SettingsPage, { label: string; icon: IconName; prefix?: string; intro?: string; fields?: Field[] }> = {
+  general: { label: 'Genel', icon: 'settings', prefix: 'general', fields: [
+    { key: 'general.openLast', label: 'Açılışta son projeyi aç', type: 'switch' }, { key: 'general.confirmClose', label: 'Görev sürerken kapatmadan önce sor', type: 'switch' }] },
+  appearance: { label: 'Görünüm', icon: 'palette', prefix: 'appearance', fields: [
+    { key: 'appearance.scale', label: 'Ölçek', type: 'choice', options: [0.9, 1, 1.1, 1.25, 1.5, 1.75, 2].map(v => [v, `%${Math.round(v * 100)}`]) },
+    { key: 'appearance.motion', label: 'Animasyonlar', type: 'choice', options: [['auto', 'Sistem', 'Windows ayarını izler'], ['on', 'Açık'], ['off', 'Kapalı']] }] },
+  providers: { label: 'Sağlayıcılar ve modeller', icon: 'link' },
+  agents: { label: 'Uzmanlar', icon: 'chat' },
+  teams: { label: 'Ekipler', icon: 'users' },
+  quota: { label: 'Kota yönetimi', icon: 'gauge', prefix: 'quota', intro: 'Kalan kota bu eşiklerin altına indikçe Trio önce ekonomik modele, sonra yedek araca yönelir. Bitince bekler.', fields: [
+    { key: 'quota.switching', label: 'Gerektiğinde yedek araca geç', hint: 'Her geçiş görevde bildirilir', type: 'switch' },
+    { key: 'quota.normal', label: 'Normal kullanım eşiği', hint: 'Altında ekonomik model', type: 'number', min: 1, max: 100, unit: '%' },
+    { key: 'quota.economy', label: 'Alternatif eşiği', hint: 'Altında yedek araca öncelik', type: 'number', min: 1, max: 100, unit: '%' },
+    { key: 'quota.protect', label: 'Koruma eşiği', hint: 'Altında mümkünse hiç kullanma', type: 'number', min: 1, max: 100, unit: '%' },
+    { key: 'quota.refreshMinutes', label: 'Yenileme aralığı', type: 'number', min: 1, max: 120, unit: 'dk' }] },
+  memory: { label: 'Proje hafızası', icon: 'memory', prefix: 'memory', fields: [
+    { key: 'memory.enabled', label: 'Hafızayı kullan', type: 'switch' }, { key: 'memory.summaries', label: 'Biten görevleri özetle', type: 'switch' },
+    { key: 'memory.suggestions', label: 'Asistanın önerdiği kayıtlar', type: 'choice', options: [['ask', 'Bana sor'], ['auto', 'Kendiliğinden ekle'], ['off', 'Kapalı']] },
+    { key: 'memory.items', label: 'Göreve eklenecek en çok kayıt', type: 'number', min: 0, max: 40 }] },
+  index: { label: 'Dosya dizini', icon: 'search', prefix: 'index', fields: [
+    { key: 'index.enabled', label: 'Projeyi dizinle', hint: 'Dosya arama ve otomatik seçim bununla çalışır', type: 'switch' }, { key: 'index.maxFiles', label: 'Otomatik seçilecek en çok dosya', type: 'number', min: 1, max: 40 },
+    { key: 'index.contextChars', label: 'Bağlam sınırı', type: 'number', min: 8000, max: 400000, unit: 'karakter' }, { key: 'index.maxFileKb', label: 'Dizinlenecek en büyük dosya', type: 'number', min: 16, max: 4096, unit: 'KB' }] },
+  permissions: { label: 'Yetkiler ve güvenlik', icon: 'shield', prefix: 'permissions', intro: 'Komut, paket ve push için "hep izin ver" yok: asistanın yazdığı metin senin onayın olmadan komuta dönüşmez.', fields: [
+    { key: 'permissions.autonomy', label: 'Kod değişiklikleri', type: 'choice', options: [['controlled', 'Yaz, geri dönüş noktası al'], ['ask', 'Her değişiklikte sor']] },
+    { key: 'permissions.file.delete', label: 'Dosya silme', type: 'choice', options: [['allow', 'İzin ver'], ...verdicts] }, { key: 'permissions.command.run', label: 'Komut çalıştırma', type: 'choice', options: verdicts },
+    { key: 'permissions.package.install', label: 'Paket yükleme', type: 'choice', options: verdicts }, { key: 'permissions.package.remove', label: 'Paket kaldırma', type: 'choice', options: verdicts }, { key: 'permissions.git.push', label: 'Git push', type: 'choice', options: verdicts }] },
+  tasks: { label: 'Görevler', icon: 'clipboard', prefix: 'tasks', fields: [
+    { key: 'tasks.parallel', label: 'Aynı anda en çok görev', type: 'number', min: 1, max: 6 }, { key: 'tasks.perProvider', label: 'Araç başına en çok çağrı', type: 'number', min: 1, max: 4 },
+    { key: 'tasks.timeoutMinutes', label: 'Adım süre sınırı', type: 'number', min: 1, max: 90, unit: 'dk' }, { key: 'tasks.fixRounds', label: 'Denetim hata bulursa düzeltme turu', type: 'number', min: 0, max: 3 }] },
+  terminal: { label: 'Terminal', icon: 'terminal', prefix: 'terminal', fields: [
+    { key: 'terminal.shell', label: 'Kabuk', hint: 'Yeni açılan terminallerde geçerli', type: 'choice', options: [['powershell.exe', 'Windows PowerShell'], ['pwsh.exe', 'PowerShell 7'], ['cmd.exe', 'Komut İstemi']] }, { key: 'terminal.fontSize', label: 'Yazı boyutu', type: 'number', min: 9, max: 28, unit: 'px' }] },
+  shortcuts: { label: 'Klavye kısayolları', icon: 'keyboard', prefix: 'shortcuts' },
+  notifications: { label: 'Bildirimler', icon: 'bell', prefix: 'notifications', intro: 'Yalnız pencere önde değilken gösterilir.', fields: [{ key: 'notifications.finish', label: 'Görev bitince', type: 'switch' }, { key: 'notifications.approval', label: 'Onay gerekince', type: 'switch' }] },
+  storage: { label: 'Depolama ve yedekler', icon: 'database', prefix: 'storage', fields: [{ key: 'storage.checkpointDays', label: 'Geri dönüş noktalarını sakla', type: 'number', min: 1, max: 365, unit: 'gün' }, { key: 'storage.backups', label: 'Saklanan veritabanı yedeği', type: 'number', min: 1, max: 60 }] },
+  about: { label: 'Hakkında', icon: 'info' }
+}

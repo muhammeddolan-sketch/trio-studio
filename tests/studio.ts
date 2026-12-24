@@ -1,0 +1,53 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { Agents } from '../src/main/agents/agents.ts'
+import { Indexer } from '../src/main/indexing/indexer.ts'
+import { Engine } from '../src/main/orchestrator/engine.ts'
+import { Workspaces } from '../src/main/orchestrator/workspace.ts'
+import { Permissions } from '../src/main/permissions/permissions.ts'
+import { Providers } from '../src/main/providers/registry.ts'
+import { Processes } from '../src/main/services/processes.ts'
+import type { SendInput, Task, TaskStatus } from '../src/shared/types/domain.ts'
+import { closers, core } from './helpers.ts'
+
+export const fakeCli = fileURLToPath(new URL('./fakes/cli.mjs', import.meta.url))
+
+/** Gerçek çekirdek, sahte araçlar: kuyruk, kopya, izin ve yazma yolu gerçektir. */
+export async function studio(files: Record<string, string | Buffer> = {}, quota: Record<string, { h?: number; w?: number }> = {}) {
+  const c = core(files)
+  const stateFile = path.join(c.dir, 'durum.json')
+  const setQuota = (q: typeof quota) => fs.writeFileSync(stateFile, JSON.stringify({ quota: q }))
+  setQuota(quota)
+  const agents = new Agents(c.db, c.bus)
+  const permissions = new Permissions(c.db, c.bus, c.settings)
+  const providers = new Providers(c.db, c.bus, c.settings, { file: process.execPath, prefix: [fakeCli, stateFile] })
+  const workspaces = new Workspaces(path.join(c.dir, 'calisma'))
+  const indexer = new Indexer({ dir: path.join(c.dir, 'dizin'), bus: c.bus, projects: c.projects, settings: c.settings, worker: new URL('../src/main/indexing/worker.ts', import.meta.url) })
+  const processes = new Processes(c.bus)
+  const notes: string[] = []
+  const make = () => new Engine({
+    ...c, agents, permissions, providers, workspaces, indexer, processes, attachmentPath: a => path.join(c.dir, a.name), notes: async () => null,
+    finished: () => {}, notify: title => notes.push(title), emptyDir: path.join(c.dir, 'bos')
+  })
+  const engine = make()
+  closers.unshift(() => { processes.stopAll(); void engine.stop(); void indexer.close() })
+  await providers.refreshQuota()
+  let n = 0
+  const send = (text: string, extra: Partial<SendInput> = {}) => engine.send({
+    id: `mesaj-${++n}`, conversationId: extra.conversationId ?? c.conversations.create(c.project.id).id, text, attachments: [], files: [], excluded: [],
+    teamId: null, agentId: null, provider: null, model: null, skip: [], priority: 0, dependsOn: [], ...extra
+  })
+  const wait = async (id: string, ...status: TaskStatus[]) => {
+    const wanted = status.length ? status : (['succeeded', 'failed', 'cancelled', 'approval', 'quota', 'paused', 'recovery'] as TaskStatus[])
+    for (let i = 0; i < 1500; i++) {
+      const task = engine.get(id)
+      if (wanted.includes(task.status)) return task
+      await new Promise(r => setTimeout(r, 10))
+    }
+    throw new Error(`Beklenen durum gelmedi: ${engine.get(id).status} ${engine.get(id).error}`)
+  }
+  const calls = () => (fs.existsSync(stateFile + '.log') ? fs.readFileSync(stateFile + '.log', 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [])
+  const reply = (task: Task) => c.conversations.message(task.replyId)
+  return { ...c, agents, permissions, providers, workspaces, indexer, processes, engine, make, send, wait, calls, reply, setQuota, notes }
+}

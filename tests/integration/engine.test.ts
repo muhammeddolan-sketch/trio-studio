@@ -1,0 +1,253 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, it } from 'node:test'
+import { readText, writeFiles } from '../helpers.ts'
+import { studio } from '../studio.ts'
+
+const base = { 'src/login.js': 'eski', 'src/button.css': '.btn{}', '.env': 'ANAHTAR=1', 'package.json': '{}' }
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
+  it('kod görevi kopyada çalışır, projeye geri dönüş noktasıyla yazar', async () => {
+    const s = await studio(base)
+    const task = await s.wait(s.send('API dosyasını düzelt [yaz:src/login.js=yeni] [hafiza:Oturum çerezde tutulur]').id)
+    assert.equal(task.status, 'succeeded', task.error ?? '')
+    assert.equal(readText(s.root, 'src/login.js'), 'yeni')
+    const [call] = s.calls()
+    assert.equal(call.provider, 'codex')
+    assert.ok(!call.cwd.startsWith(s.root), 'araç proje klasöründe çalışmaz')
+    assert.ok(!fs.existsSync(path.join(call.cwd, '.env')), 'gizli dosya kopyaya girmez')
+    assert.ok(!call.prompt.includes(s.root), 'gerçek yol söylenmez')
+    assert.equal(s.indexer.status(s.project.id).error, null)
+    assert.match(call.prompt, /- src\/login\.js \(istekte adı geçiyor\)/)
+    assert.equal(s.reply(task).status, 'done')
+    assert.ok(!s.reply(task).content.includes('trio-hafiza'))
+    assert.equal(s.memory.list(s.project.id).find(m => m.source === 'model')!.status, 'suggested')
+    assert.ok(s.memory.list(s.project.id).some(m => m.category === 'summary' && m.files[0] === 'src/login.js'))
+    const [checkpoint] = s.checkpoints.list(s.project.id, { taskId: task.id })
+    s.checkpoints.revert(checkpoint!.id)
+    assert.equal(readText(s.root, 'src/login.js'), 'eski')
+    assert.deepEqual(s.notes, ['Görev bitti'])
+  })
+
+  it('sohbet proje dosyası görmez, tek asistan yanıtlar', async () => {
+    const s = await studio(base)
+    const task = await s.wait(s.send('Merhaba').id)
+    assert.equal(task.status, 'succeeded')
+    assert.equal(s.calls().length, 1)
+    assert.equal(s.indexer.status(s.project.id).error, null)
+    assert.deepEqual(fs.existsSync(s.calls()[0].cwd) ? fs.readdirSync(s.calls()[0].cwd) : [], [])
+    assert.ok(s.calls()[0].args.includes('') && !s.calls()[0].canWrite)
+  })
+
+  it('ekip: aşama sırası, eşzamanlı adımlar, denetim sonrası tek düzeltme turu', async () => {
+    const s = await studio(base)
+    const task = await s.wait(s.send('@ekip butonu düzelt [duzelt] [bekle:300] [yaz:src/button.css=.btn{color:red}]').id)
+    assert.equal(task.status, 'succeeded', task.error ?? '')
+    const calls = s.calls()
+    assert.deepEqual(calls.map(c => c.role).slice(0, 2).sort(), ['Proje Yöneticisi', 'UI/UX Tasarımcısı'])
+    assert.ok(Math.abs(calls[0].at - calls[1].at) < 280, 'aynı aşama birlikte başlar')
+    assert.equal(calls[2].role, 'Frontend Geliştirici')
+    assert.ok(calls.find(c => c.role === 'Kod Denetçisi').prompt.includes('+.btn{color:red}'), 'denetçi farkı görür')
+    assert.equal(calls.filter(c => c.fixing).length, 1)
+    assert.equal(readText(s.root, 'src/button.css'), '.btn{color:red} düzeltildi')
+    assert.equal(s.checkpoints.list(s.project.id).length, 1, 'proje bir kez yazılır')
+  })
+
+  it('kota biterse iz bırakmadan diğer asistana geçer', async () => {
+    const s = await studio(base)
+    const task = await s.wait(s.send('sunucu dosyasını düzelt [hata:codex:quota] [yaz:src/login.js=claude yazdı]').id)
+    assert.equal(task.status, 'succeeded', task.error ?? '')
+    assert.deepEqual(s.calls().map(c => c.provider), ['codex', 'claude'])
+    assert.equal(task.steps[0]!.provider, 'claude')
+    assert.ok(s.engine.events(task.id).some(e => e.type === 'switch' && /Codex yanıt veremedi/.test(String(e.data.text))))
+    assert.equal(s.checkpoints.list(s.project.id).length, 1)
+  })
+
+  it('bağlantı hatası bir kez yenilenir, sonra seçenekler tükenince durur', async () => {
+    const s = await studio(base)
+    const task = await s.wait(s.send('sunucu dosyasını düzelt [hata:codex:network] [hata:claude:network] [hata:antigravity:auth]').id)
+    assert.equal(task.status, 'failed')
+    assert.deepEqual(s.calls().map(c => c.provider), ['codex', 'codex', 'claude', 'antigravity'])
+    assert.equal(s.reply(task).status, 'error')
+    assert.equal(readText(s.root, 'src/login.js'), 'eski')
+  })
+
+  it('silme onay ister; ret dosyayı korur, onay siler', async () => {
+    const s = await studio(base)
+    const first = await s.wait(s.send('kodu temizle [sil:src/login.js] [yaz:a.txt=1]').id)
+    assert.equal(first.status, 'approval')
+    assert.equal(readText(s.root, 'a.txt'), '1')
+    await s.engine.decide(s.permissions.pending()[0]!.id, false)
+    assert.equal(s.engine.get(first.id).status, 'succeeded')
+    assert.ok(fs.existsSync(path.join(s.root, 'src/login.js')))
+    const second = await s.wait(s.send('kodu temizle [sil:src/login.js]').id)
+    await s.engine.decide(s.permissions.pending()[0]!.id, true)
+    assert.equal(s.engine.get(second.id).status, 'succeeded')
+    assert.ok(!fs.existsSync(path.join(s.root, 'src/login.js')))
+  })
+
+  it('iptal aracı durdurur, projeye hiçbir şey yazmaz', async () => {
+    const s = await studio(base)
+    const { id } = s.send('sunucu dosyasını düzelt [yaz:src/login.js=x] [bekle:20000]')
+    while (!s.calls().length) await sleep(20)
+    s.engine.cancel(id)
+    const task = await s.wait(id)
+    assert.equal(task.status, 'cancelled')
+    assert.equal(readText(s.root, 'src/login.js'), 'eski')
+    s.engine.retry(id)
+    s.engine.cancel(id)
+    assert.equal((await s.wait(id, 'cancelled')).attempt, 2)
+  })
+
+  it('görev sürerken dışarıda değişen dosya ezilmez', async () => {
+    const s = await studio(base)
+    const { id } = s.send('sunucu dosyasını düzelt [yaz:src/login.js=asistan] [bekle:700]')
+    while (!s.calls().length) await sleep(20)
+    writeFiles(s.root, { 'src/login.js': 'kullanıcı' })
+    const task = await s.wait(id)
+    assert.equal(task.status, 'approval')
+    assert.match(task.note!, /dışarıda değişti/)
+    assert.equal(readText(s.root, 'src/login.js'), 'kullanıcı')
+    const [checkpoint] = s.checkpoints.list(s.project.id)
+    s.checkpoints.apply(checkpoint!.id, { force: true })
+    await s.engine.checkpointSettled(checkpoint!.id)
+    assert.equal(s.engine.get(id).status, 'succeeded')
+    assert.equal(readText(s.root, 'src/login.js'), 'asistan')
+  })
+
+  it('aynı dosyadaki görev bekler, farklı dosyadakiler birlikte yürür', async () => {
+    const s = await studio(base)
+    const a = s.send('login.js düzelt [yaz:src/login.js=a] [bekle:900]')
+    const b = s.send('button.css düzelt [yaz:src/button.css=b] [bekle:900]')
+    const c = s.send('login.js tekrar düzelt [yaz:src/login.js=c]')
+    await sleep(700)
+    assert.match(String(s.engine.get(c.id).note), /aynı dosyalarda/)
+    await Promise.all([a, b, c].map(t => s.wait(t.id, 'succeeded')))
+    const calls = s.calls()
+    assert.ok(Math.abs(calls[0].at - calls[1].at) < 700, 'a ve b eşzamanlı')
+    assert.equal(readText(s.root, 'src/login.js'), 'c')
+  })
+
+  it('kapanan uygulama: görev kurtarma ister, kaldığı yerden sürer', async () => {
+    const s = await studio(base)
+    const { id } = s.send('sunucu dosyasını düzelt [yaz:src/login.js=son] [bekle:400]')
+    while (!s.calls().length) await sleep(20)
+    await s.engine.stop()
+    assert.equal(s.engine.get(id).status, 'recovery')
+    assert.equal(readText(s.root, 'src/login.js'), 'eski')
+    const next = s.make()
+    next.start()
+    assert.equal(next.get(id).status, 'recovery', 'kendiliğinden kota harcamaz')
+    next.resume(id)
+    await s.wait(id, 'succeeded')
+    assert.equal(readText(s.root, 'src/login.js'), 'son')
+    await next.stop()
+  })
+
+  it('komut isteği yalnız onayla ve bir kez çalışır', async () => {
+    const s = await studio(base)
+    const task = await s.wait(s.send('sunucu dosyasını düzelt [istek:echo merhaba> kanit.txt]').id)
+    assert.equal(task.status, 'succeeded')
+    const [approval] = s.permissions.pending()
+    assert.equal(approval!.risk, 'high')
+    assert.ok(!fs.existsSync(path.join(s.root, 'kanit.txt')))
+    await s.engine.decide(approval!.id, true)
+    await assert.rejects(s.engine.decide(approval!.id, true), /sonuçlandı/)
+    while (!s.processes.list(s.project.id)[0]?.finishedAt) await sleep(20)
+    assert.match(readText(s.root, 'kanit.txt'), /merhaba/)
+  })
+
+  it('bütün kotalar bitince bekler, yenilenince sürer', async () => {
+    const zero = { claude: { h: 0 }, codex: { h: 0 }, antigravity: { h: 0 } }
+    const s = await studio(base, zero)
+    s.engine.start()
+    const task = await s.wait(s.send('sunucu dosyasını düzelt [yaz:src/login.js=y]').id)
+    assert.equal(task.status, 'quota')
+    assert.equal(s.calls().length, 0)
+    s.setQuota({})
+    await s.providers.refreshQuota('codex', 0)
+    assert.equal((await s.wait(task.id, 'succeeded')).steps[0]!.provider, 'codex')
+  })
+
+  it('araçsız asistan metin bloklarıyla yazar; gizli dosya yazılmaz', async () => {
+    const s = await studio(base)
+    const task = await s.wait(s.send('@Antigravity login.js düzelt [yaz:src/login.js=gemini] [yaz:.env=SIZINTI]').id)
+    assert.equal(task.status, 'succeeded', task.error ?? '')
+    assert.equal(readText(s.root, 'src/login.js'), 'gemini\n')
+    assert.equal(readText(s.root, '.env'), 'ANAHTAR=1')
+    assert.ok(s.calls()[0].prompt.includes('### src/login.js\neski'))
+    assert.ok(s.engine.events(task.id).some(e => e.type === 'warning' && String(e.data.text).includes('.env')))
+    assert.ok(!s.reply(task).content.includes('@@trio'))
+  })
+
+  it('onaylı doğrulama başarısızsa bir kez düzeltir, yine olmazsa söyler', async () => {
+    const s = await studio(base)
+    s.projects.update(s.project.id, { settings: { verify: [{ id: 'v', command: `node -e "process.exit(require('fs').readFileSync('src/login.js','utf8').includes('düzeltildi')?0:1)"`, approved: true, auto: true }] } })
+    const ok = await s.wait(s.send('sunucu dosyasını düzelt [yaz:src/login.js=x]').id)
+    assert.equal(ok.note, null)
+    assert.deepEqual(s.engine.events(ok.id).filter(e => e.type === 'verify').map(e => e.data.exitCode), [1, 0])
+    s.projects.update(s.project.id, { settings: { verify: [{ id: 'v', command: 'exit 3', approved: true, auto: true }] } })
+    const bad = await s.wait(s.send('sunucu dosyasını düzelt [yaz:src/login.js=z]').id)
+    assert.match(bad.note!, /Doğrulama başarısız/)
+    const same = await s.wait(s.send('sunucu dosyasını düzelt [kal] [yaz:src/login.js=q]').id)
+    assert.match(same.note!, /Doğrulama başarısız/, 'düzeltme turu bir şey değiştirmese de sonuç saklanmaz')
+  })
+
+  it('API anahtarı araca yalnız ayar açıkken geçer', async () => {
+    process.env.ANTHROPIC_API_KEY = 'deneme'
+    const s = await studio(base)
+    await s.wait(s.send('Merhaba').id)
+    s.settings.set('providers.apiKeys', true)
+    await s.wait(s.send('Merhaba').id)
+    delete process.env.ANTHROPIC_API_KEY
+    assert.deepEqual(s.calls().map(c => c.keys), [[], ['ANTHROPIC_API_KEY']])
+  })
+
+  it('hiçbir dosya değişmediyse görev bunu söyler; dosya okumak yasaklanmaz', async () => {
+    const s = await studio(base)
+    const idle = await s.wait(s.send('sunucu dosyasını düzelt').id)
+    assert.equal(idle.note, 'Dosya değişmedi')
+    assert.deepEqual(s.notes, ['Görev bitti. Dosya değişmedi'])
+    assert.equal(s.calls()[0].provider, 'codex')
+    assert.match(s.calls()[0].prompt, /okumak ve aramak için araçlarını ve salt okunur komutları kullan/)
+  })
+
+  it('çift gönderim tek görev; yeniden üret, düzenle, bağımlılık, duraklat', async () => {
+    const s = await studio(base)
+    const chat = s.conversations.create(s.project.id).id
+    const one = s.send('Merhaba', { id: 'ayni', conversationId: chat })
+    assert.equal(s.send('Merhaba', { id: 'ayni', conversationId: chat }).id, one.id)
+    await s.wait(one.id)
+    const again = s.engine.regenerate(one.replyId)
+    await s.wait(again.id)
+    assert.equal(s.conversations.messages(chat).messages.length, 2)
+    await s.wait(s.engine.editAndSend('ayni', 'Selam').id)
+    assert.deepEqual(s.conversations.messages(chat).messages.map(m => m.role), ['user', 'assistant'])
+    const first = s.send('sunucu dosyasını düzelt [bekle:300] [yaz:b.txt=1]')
+    const second = s.send('api düzelt [yaz:c.txt=1]', { dependsOn: [first.id] })
+    assert.equal(s.engine.get(second.id).status, 'queued')
+    s.engine.pause(second.id)
+    await s.wait(first.id, 'succeeded')
+    assert.equal(s.engine.get(second.id).status, 'paused')
+    s.engine.resume(second.id)
+    await s.wait(second.id, 'succeeded')
+  })
+
+  it('eski yanıt yerinde yenilenir; gönderilemeyen istek sohbeti değiştirmez', async () => {
+    const s = await studio()
+    const chat = s.conversations.create(s.project.id).id
+    const first = await s.wait(s.send('Merhaba', { id: 'bir', conversationId: chat }).id)
+    await s.wait(s.send('Selam', { id: 'iki', conversationId: chat }).id)
+    const again = await s.wait(s.engine.regenerate(first.replyId).id)
+    const ids = () => s.conversations.messages(chat).messages.map(m => m.id)
+    const before = ids()
+    assert.deepEqual([before.length, before[1]], [4, again.replyId])
+    fs.renameSync(s.root, s.root + '-tasindi')
+    assert.throws(() => s.engine.regenerate(again.replyId), /yeniden bağla/)
+    assert.throws(() => s.engine.editAndSend('bir', 'Değişti'), /yeniden bağla/)
+    assert.deepEqual(ids(), before)
+    assert.equal(s.conversations.message('bir').content, 'Merhaba')
+  })
+})

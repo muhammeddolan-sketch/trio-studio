@@ -1,0 +1,57 @@
+import type { ModelInfo, ProviderId, QuotaRow, ToolAction, Usage } from '../../shared/types/domain.ts'
+
+export type Access = 'none' | 'read' | 'write'
+
+export interface RunRequest {
+  prompt: string
+  cwd: string
+  access: Access
+  model: string | null
+  images: string[]
+  signal: AbortSignal
+  timeoutMs: number
+}
+
+export type RunEvent =
+  | { type: 'ready'; model: string | null }
+  | { type: 'text'; text: string }
+  | { type: 'tool'; id: string; action: ToolAction; target: string; status: 'started' | 'done' | 'failed' | 'denied' }
+  | { type: 'quota'; rows: QuotaRow[] }
+
+export interface RunResult {
+  text: string
+  usage: Usage | null
+  model: string | null
+}
+
+export type ErrorCode = 'missing' | 'auth' | 'quota' | 'network' | 'timeout' | 'cancelled' | 'output' | 'unknown'
+
+export class ProviderError extends Error {
+  readonly code: ErrorCode
+  constructor(code: ErrorCode, message: string) {
+    super(message)
+    this.code = code
+  }
+}
+
+export interface Command {
+  file: string
+  prefix: string[]
+  /** Ortamdaki API anahtarları araca geçsin mi? Kullanıcı ayarıdır. */
+  apiKeys?: boolean
+}
+
+export interface Adapter {
+  readonly id: ProviderId
+  /** Araç, yalıtılmış kopyadaki dosyaları kendisi okuyup yazabiliyor mu? */
+  readonly files: boolean
+  defaultPath(): string
+  run(command: Command, request: RunRequest, emit: (event: RunEvent) => void): Promise<RunResult>
+  quota(command: Command): Promise<QuotaRow[]>
+  models(command: Command): Promise<ModelInfo[]>
+}
+
+export interface Decoder {
+  push(event: any): void
+  finish(): RunResult & { error: string | null }
+}

@@ -1,0 +1,57 @@
+# Mimari
+
+```
+renderer (React)  ──IPC (tipli, doğrulanan)──  main
+                                                ├─ database      SQLite, göç, yedek, kurtarma
+                                                ├─ projects      proje, dosya, izleyici, yol güvenliği
+                                                ├─ indexing      ayrı iş parçacığı, FTS5, simge, import
+                                                ├─ memory        proje hafızası
+                                                ├─ agents        uzman ve ekip
+                                                ├─ orchestrator  yönlendirme, bağlam, çalışma kopyası, kuyruk
+                                                ├─ providers     claude, codex, antigravity uyarlayıcıları, kota
+                                                ├─ permissions   tek izin kapısı, onaylar
+                                                ├─ checkpoints   geri dönüş noktaları
+                                                └─ integrations  obsidian, git, terminal
+```
+
+**Bir değişiklik görevinin yolu:** yönlendir → kuyruk → çalışma kopyası → uzman kopyada çalışır → fark çıkarılır → izin kapısı → geri dönüş noktası → projeye yazılır → onaylı doğrulama komutu → sonuç.
+
+## Neden yalıtılmış kopya
+
+| Desen | Artısı | Eksisi | Karar |
+|---|---|---|---|
+| Araçlar doğrudan proje klasöründe çalışsın | En az kod | Üç ayrı izin sistemi; paralel görevler çakışır; gizli dosyalar açık; Antigravity yalıtılamıyor | Hayır |
+| Yalnız metin önerisi | En güvenli | Araç dosyayı arayamaz, büyük projede işe yaramaz | Yalnız Antigravity |
+| Yalıtılmış kopyada çalış, farkı tek kapıdan geçir | Tek izin kapısı, tek geri alma, paralel çalışma, gizli dosya kopyaya hiç girmez | Kopya maliyeti | **Seçildi** |
+
+Bedeli: araçların kendi oturum sürekliliği kullanılmaz, bağlamı uygulama kurar.
+
+## Araçların sınırı (2026-12-23'te ölçüldü)
+
+| Araç | Kopyada dosya | Komut | Kopya dışı okuma | Kopya dışı yazma | Ağ |
+|---|---|---|---|---|---|
+| Claude `--restricted` | Okur, yazar | Yok | Engelli | Engelli | Yok |
+| Codex sandbox | Okur, yazar | Kendi sandbox'ında | `C:\Users` engelli, `D:\` okunabilir | Engelli | Engelli |
+| Antigravity | Kapalı, dosyalar metinle verilir | Kapalı | Kapalı | Kapalı | Kapalı |
+
+- Antigravity çalışma klasörüne hapsedilemedi: klasöre bağlı izinle bile dışarıyı okuyup yazdı. Bu yüzden dosya araçları ret kuralıyla kapalı.
+- Codex'in `D:\` okumasını kapatmak gerçek klasörlerin erişim listesini kalıcı değiştiriyor. Kullanılmaz; gerçek proje yolu Codex'e söylenmez.
+- Codex dosyayı yalnızca kabuk komutuyla okur. İstem salt okunur komutu yasaklarsa hiçbir işi yapamaz.
+
+## En zayıf halka: araçların çıktı biçimi
+
+Üç araç da kendini sık günceller ve biçim sözleşmesi vermez. Bir güncelleme uygulamayı bir gecede susturabilir. Önlem: her araç tek bir uyarlayıcı dosyasında (`src/main/providers/`); ayrıştırıcı bilmediği olayı atlar; gerçek çıktılardan alınmış kayıtlarla sınanır (`tests/fixtures`); canlı sınama tek komut (`npm run test:live`).
+
+## Teknoloji
+
+| Seçim | Gerekçe |
+|---|---|
+| `node:sqlite` ve FTS5 | Electron'un içinde geliyor, derlenecek native paket yok |
+| Node'un kendi test aracı | TypeScript'i doğrudan çalıştırıyor, ek paket yok |
+| Durum ve bileşen kütüphanesi yok | Küçük bir depo yeterli |
+
+## Bilinçli olarak yapılmayanlar
+
+- Sağlayıcı limitlerini aşma, oturum anahtarı kopyalama, kullanıcıdan habersiz ücretli API'ye geçme.
+- Modelin ürettiği komutu kendiliğinden çalıştırma. Model yalnızca istek bırakır, kullanıcı onaylar.
+- Çalışan bir çağrıyı "duraklatma". Araçlar desteklemiyor; duraklatma yalnız kuyrukta ve adım arasında var.

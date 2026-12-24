@@ -1,0 +1,285 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { settingDefs, type SettingKey } from '../../shared/constants/settings.ts'
+import { s, type Schema } from '../../shared/schemas/schema.ts'
+import type { Attachment, MemoryCategory } from '../../shared/types/domain.ts'
+import type { AgentInput, TeamInput } from '../agents/agents.ts'
+import { listBackups } from '../database/db.ts'
+import { Git } from '../integrations/git.ts'
+import { findServers } from '../integrations/preview.ts'
+import { categories } from '../memory/memory.ts'
+import { classifyCommand } from '../permissions/permissions.ts'
+import type { Studio } from '../services/studio.ts'
+
+/** Pencereye ve işletim sistemine bağlı işler; testte sahtesi verilir. */
+export interface Desktop {
+  pickFolder: (title: string, from?: string) => Promise<string | null>
+  saveText: (name: string, content: string) => Promise<string | null>
+  reveal: (file: string) => void
+  openFolder: (dir: string) => void
+  openExternal: (url: string) => void
+  capture: (area: { x: number; y: number; width: number; height: number }) => Promise<Buffer>
+  info: () => { version: string; electron: string; node: string; packaged: boolean }
+  restart: () => void
+}
+
+const h = <I, O>(input: Schema<I>, run: (input: I) => O | Promise<O>) => ({ input, run })
+const id = s.id()
+const rel = s.string(400, 1)
+const provider = s.oneOf('claude', 'codex', 'antigravity')
+const kind = s.oneOf('chat', 'plan', 'design', 'code', 'review', 'test', 'doc', 'research')
+const withId = s.object({ id })
+const inProject = s.object({ projectId: id })
+const attachment: Schema<Attachment> = s.object({ id, name: s.string(160, 1), kind: s.oneOf('image', 'file'), size: s.int() })
+const agentShape = {
+  name: s.string(60, 1), icon: s.string(30), color: s.string(20), description: s.string(300), provider, model: s.nullable(s.string(100)),
+  fallbackProvider: s.nullable(provider), fallbackModel: s.nullable(s.string(100)), kind, instructions: s.string(8000), canWrite: s.boolean(),
+  priority: s.oneOf('low', 'normal', 'high'), enabled: s.boolean(), projectIds: s.nullable(s.array(id, 500))
+}
+const agentInput = s.object(agentShape) as Schema<AgentInput>
+const agentPatch = s.object(Object.fromEntries(Object.entries(agentShape).map(([k, v]) => [k, s.optional(v as Schema<unknown>)]))) as Schema<Partial<AgentInput>>
+const teamInput = s.object({
+  name: s.string(60, 1), description: s.string(300), members: s.array(s.object({ agentId: id, kind, stage: s.int(1, 20), enabled: s.boolean() }), 20)
+}) as Schema<TeamInput>
+const message = {
+  text: s.string(200_000), attachments: s.array(attachment, 10), files: s.array(rel, 60), teamId: s.nullable(id), agentId: s.nullable(id),
+  provider: s.nullable(provider), model: s.nullable(s.string(100))
+}
+const category = s.oneOf(...categories) as Schema<MemoryCategory>
+const stringMap: Schema<unknown> = { parse: v => v }
+
+export function createHandlers(studio: Studio, desktop: Desktop) {
+  const { projects, files, conversations, engine, checkpoints, memory, agents, providers, indexer, processes, terminals, settings, obsidian, permissions, attachments } = studio
+  const root = (projectId: string) => projects.get(projectId).path
+  const pushes = new Set<string>()
+
+  return {
+    'app.info': h(s.none(), () => ({ ...desktop.info(), dir: studio.dir, restoredFrom: studio.restoredFrom, corruptFile: studio.corruptFile })),
+    'app.external': h(s.object({ url: s.string(2000, 8) }), ({ url }) => {
+      if (!/^https?:\/\//i.test(url)) throw new Error('Yalnızca web adresi açılabilir.')
+      desktop.openExternal(url)
+    }),
+    'app.stats': h(s.none(), () => {
+      const week = Date.now() - 7 * 86_400_000
+      const count = (sql: string, ...p: number[]) => studio.db.get<{ n: number }>(sql, ...p)!.n
+      return { tasks: count("SELECT count(*) n FROM tasks WHERE status='succeeded'"), week: count("SELECT count(*) n FROM tasks WHERE status='succeeded' AND finished_at>?", week) }
+    }),
+
+    'settings.all': h(s.none(), () => settings.all()),
+    'settings.set': h(s.object({ key: s.oneOf(...Object.keys(settingDefs)), value: stringMap }), ({ key, value }) => settings.set(key as SettingKey, value)),
+    'settings.reset': h(s.object({ prefix: s.string(60, 1) }), ({ prefix }) => settings.reset(prefix)),
+
+    'projects.list': h(s.none(), () => projects.list()),
+    'projects.pick': h(s.none(), async () => {
+      const folder = await desktop.pickFolder('Proje klasörünü seç')
+      return folder ? projects.add(folder) : null
+    }),
+    'projects.create': h(s.object({ name: s.string(100, 1) }), async ({ name }) => {
+      const parent = await desktop.pickFolder(`"${name}" nerede oluşturulsun?`)
+      return parent ? projects.create(parent, name) : null
+    }),
+    'projects.open': h(withId, input => {
+      const project = projects.open(input.id)
+      settings.set('ui.lastProject', project.id)
+      indexer.watch(project.missing ? null : project.id)
+      return project
+    }),
+    'projects.close': h(s.none(), () => { settings.set('ui.lastProject', null); indexer.watch(null) }),
+    'projects.update': h(s.object({
+      id, name: s.optional(s.string(120, 1)), favorite: s.optional(s.boolean()),
+      settings: s.optional(s.object({
+        excludes: s.optional(s.array(s.string(200, 1), 200)), obsidianPage: s.optional(s.nullable(s.string(200))), autonomy: s.optional(s.oneOf('inherit', 'controlled', 'ask')),
+        verify: s.optional(s.array(s.object({ id, command: s.string(500, 1), approved: s.boolean(), auto: s.boolean() }), 20))
+      }))
+    }), ({ id, ...patch }) => {
+      const project = projects.update(id, patch)
+      if (patch.settings?.excludes) void indexer.refresh(id)
+      return project
+    }),
+    'projects.archive': h(s.object({ id, cancelTasks: s.boolean() }), input => {
+      const active = engine.activeTasks(input.id)
+      if (active.length && !input.cancelTasks) throw new Error(`${active.length} görev sürüyor.`)
+      for (const task of active) engine.cancel(task.id)
+      projects.archive(input.id)
+      if (settings.get('ui.lastProject') === input.id) { settings.set('ui.lastProject', null); indexer.watch(null) }
+    }),
+    'projects.restore': h(withId, input => projects.restore(input.id)),
+    'projects.remove': h(withId, input => studio.removeProject(input.id)),
+    'projects.relink': h(withId, async input => {
+      const folder = await desktop.pickFolder('Projenin yeni klasörünü seç')
+      return folder ? projects.relink(input.id, folder) : null
+    }),
+
+    'files.list': h(s.object({ projectId: id, dir: s.string(400) }), i => files.list(i.projectId, i.dir)),
+    'files.read': h(s.object({ projectId: id, path: rel }), i => files.read(i.projectId, i.path)),
+    'files.write': h(s.object({ projectId: id, path: rel, content: s.string(4_000_000), hash: s.string(64, 64) }), i => files.write(i.projectId, i.path, i.content, i.hash)),
+    'files.create': h(s.object({ projectId: id, path: rel, dir: s.boolean() }), i => files.create(i.projectId, i.path, i.dir)),
+    'files.rename': h(s.object({ projectId: id, from: rel, to: rel }), i => files.rename(i.projectId, i.from, i.to)),
+    'files.trash': h(s.object({ projectId: id, path: rel }), i => files.remove(i.projectId, i.path)),
+    'files.reveal': h(s.object({ projectId: id, path: s.string(400) }), i => desktop.reveal(files.absolute(i.projectId, i.path))),
+    'files.search': h(s.object({ projectId: id, query: s.string(200) }), async i => (await indexer.use(i.projectId, store => store.search(i.query))) ?? []),
+    'files.symbols': h(s.object({ projectId: id, query: s.string(200) }), async i => (await indexer.use(i.projectId, store => store.symbols(i.query))) ?? []),
+    'files.suggest': h(s.object({ projectId: id, text: s.string(200_000), files: s.array(rel, 60), excluded: s.array(rel, 200) }), i => engine.selectFiles(i.projectId, i.text, i)),
+    'index.status': h(inProject, i => indexer.status(i.projectId)),
+    'index.refresh': h(inProject, i => { void indexer.refresh(i.projectId) }),
+
+    'conversations.list': h(inProject, i => conversations.list(i.projectId)),
+    'conversations.create': h(inProject, i => conversations.create(i.projectId)),
+    'conversations.update': h(s.object({ id, title: s.optional(s.string(200)), pinned: s.optional(s.boolean()), archived: s.optional(s.boolean()), draft: s.optional(s.string(200_000)) }), ({ id, ...patch }) => conversations.update(id, patch)),
+    'conversations.remove': h(withId, i => {
+      if (engine.activeTasks().some(t => t.conversationId === i.id)) throw new Error('Bu sohbette görev sürüyor. Önce iptal et.')
+      conversations.remove(i.id)
+    }),
+    'conversations.messages': h(s.object({ id, before: s.optional(s.int()), limit: s.optional(s.int(1, 200)) }), i => conversations.messages(i.id, i.before, i.limit)),
+    'conversations.search': h(s.object({ projectId: id, query: s.string(200) }), i => conversations.search(i.projectId, i.query)),
+    'conversations.fork': h(s.object({ messageId: id }), i => conversations.fork(i.messageId)),
+    'conversations.export': h(withId, i => desktop.saveText(`${conversations.get(i.id).title.replace(/[\\/:*?"<>|]/g, ' ')}.md`, conversations.exportMarkdown(i.id))),
+    'messages.remove': h(withId, i => {
+      const { taskId } = conversations.message(i.id)
+      if (taskId && engine.activeTasks().some(t => t.id === taskId)) throw new Error('Görev sürüyor. Önce iptal et.')
+      conversations.removeMessage(i.id)
+    }),
+
+    'tasks.list': h(s.object({ projectId: s.nullable(id) }), i => engine.list(i.projectId)),
+    'tasks.events': h(withId, i => engine.events(i.id)),
+    'tasks.preview': h(s.object({ projectId: id, ...message }), ({ projectId, ...input }) => engine.preview(projectId, { ...input, skip: [] })),
+    'tasks.send': h(s.object({ id, conversationId: id, ...message, excluded: s.array(rel, 200), skip: s.array(s.int(0, 50), 50), priority: s.int(-5, 5), dependsOn: s.array(id, 10) }), i => engine.send(i)),
+    'tasks.cancel': h(withId, i => engine.cancel(i.id)),
+    'tasks.pause': h(withId, i => engine.pause(i.id)),
+    'tasks.resume': h(withId, i => engine.resume(i.id)),
+    'tasks.retry': h(withId, i => engine.retry(i.id)),
+    'tasks.update': h(s.object({ id, priority: s.optional(s.int(-5, 5)), before: s.optional(s.nullable(id)) }), ({ id, ...patch }) => engine.update(id, patch)),
+    'tasks.regenerate': h(s.object({ messageId: id }), i => engine.regenerate(i.messageId)),
+    'tasks.edit': h(s.object({ messageId: id, content: s.string(200_000, 1) }), i => engine.editAndSend(i.messageId, i.content)),
+
+    'approvals.list': h(s.none(), () => permissions.pending()),
+    'approvals.decide': h(s.object({ id, approved: s.boolean() }), async i => {
+      const approval = await engine.decide(i.id, i.approved)
+      if (approval.action === 'git.push' && i.approved) {
+        if (!pushes.delete(approval.id) && approval.taskId) processes.run({ projectId: approval.projectId, taskId: approval.taskId, command: approval.details[0]!, cwd: root(approval.projectId) })
+        else await Git.push(root(approval.projectId))
+      }
+    }),
+
+    'checkpoints.list': h(s.object({ projectId: id, path: s.optional(rel), taskId: s.optional(id) }), ({ projectId, ...filter }) => checkpoints.list(projectId, filter)),
+    'checkpoints.diff': h(s.object({ fileId: s.int(1) }), i => checkpoints.diff(i.fileId)),
+    'checkpoints.apply': h(s.object({ id, paths: s.optional(s.array(rel, 2000)), force: s.boolean() }), async i => {
+      const result = checkpoints.apply(i.id, i)
+      await engine.checkpointSettled(i.id)
+      return result
+    }),
+    'checkpoints.reject': h(s.object({ id, paths: s.optional(s.array(rel, 2000)) }), async i => {
+      const result = checkpoints.reject(i.id, i.paths)
+      await engine.checkpointSettled(i.id)
+      return result
+    }),
+    'checkpoints.revert': h(s.object({ id, paths: s.optional(s.array(rel, 2000)) }), i => checkpoints.revert(i.id, i.paths)),
+    'checkpoints.keep': h(s.object({ id, fileId: s.int(1), hunks: s.array(s.int(), 2000) }), async i => {
+      checkpoints.keepHunks(i.fileId, i.hunks)
+      await engine.checkpointSettled(i.id)
+    }),
+    'checkpoints.rename': h(s.object({ id, name: s.string(120, 1) }), i => checkpoints.rename(i.id, i.name)),
+    'checkpoints.usage': h(s.none(), () => checkpoints.usage()),
+    'checkpoints.cleanup': h(s.object({ days: s.int(0, 3650) }), i => checkpoints.cleanup(i.days)),
+
+    'memory.list': h(s.object({ projectId: id, query: s.string(200) }), i => memory.list(i.projectId, i.query)),
+    'memory.add': h(s.object({ projectId: id, category, content: s.string(4000, 1) }), i => memory.add(i.projectId, { category: i.category, content: i.content, source: 'user' })),
+    'memory.update': h(s.object({
+      id, category: s.optional(category), content: s.optional(s.string(4000, 1)), importance: s.optional(s.oneOf(1, 2, 3)), pinned: s.optional(s.boolean()),
+      status: s.optional(s.oneOf('active', 'suggested', 'disabled', 'outdated'))
+    }), ({ id, ...patch }) => {
+      const before = memory.get(id)
+      const next = memory.update(id, patch)
+      // Kabul edilen karar, kasa bağlıysa ve otomatik yazma açıksa takip sayfasına da gider.
+      if (before.status === 'suggested' && next.status === 'active' && next.category === 'decision' && settings.get('obsidian.enabled') && settings.get('obsidian.autoWrite')) {
+        const project = projects.get(next.projectId)
+        if (project.settings.obsidianPage) obsidian.queue(project, 'decision', next.content)
+      }
+      return next
+    }),
+    'memory.remove': h(withId, i => memory.remove(i.id)),
+
+    'agents.list': h(s.none(), () => ({ agents: agents.list(), teams: agents.teams() })),
+    'agents.create': h(agentInput, i => agents.create(i)),
+    'agents.update': h(s.object({ id, patch: agentPatch }), i => agents.update(i.id, i.patch)),
+    'agents.duplicate': h(withId, i => agents.duplicate(i.id)),
+    'agents.remove': h(withId, i => agents.remove(i.id)),
+    'agents.reset': h(s.none(), () => agents.reset()),
+    'teams.save': h(s.object({ id: s.nullable(id), team: teamInput }), i => agents.saveTeam(i.id, i.team)),
+    'teams.remove': h(withId, i => agents.removeTeam(i.id)),
+
+    'providers.list': h(s.none(), () => providers.list()),
+    'providers.discover': h(s.none(), () => providers.discover()),
+    'quota.list': h(s.none(), () => providers.quotas()),
+    'quota.refresh': h(s.object({ provider: s.optional(provider) }), i => providers.refreshQuota(i.provider, 0)),
+
+    'processes.list': h(inProject, i => processes.list(i.projectId)),
+    'processes.stop': h(withId, i => processes.stop(i.id)),
+    'processes.verify': h(s.object({ projectId: id, commandId: id }), i => {
+      const command = projects.get(i.projectId).settings.verify.find(v => v.id === i.commandId)
+      if (!command?.approved) throw new Error('Komut önce onaylanmalı.')
+      return processes.run({ projectId: i.projectId, taskId: null, command: command.command, cwd: root(i.projectId) }).info
+    }),
+    'commands.classify': h(s.object({ command: s.string(500) }), i => classifyCommand(i.command)),
+
+    'git.status': h(inProject, i => Git.status(root(i.projectId))),
+    'git.diff': h(s.object({ projectId: id, path: rel }), i => Git.diff(root(i.projectId), i.path)),
+    'git.log': h(inProject, i => Git.log(root(i.projectId))),
+    'git.commit': h(s.object({ projectId: id, paths: s.array(rel, 2000), message: s.string(4000, 1) }), i => Git.commit(root(i.projectId), i.paths, i.message)),
+    'git.push': h(inProject, async i => {
+      const project = projects.get(i.projectId)
+      if (permissions.verdict(project, 'git.push') === 'deny') throw new Error('Yetki ayarı push işlemine izin vermiyor.')
+      const status = await Git.status(project.path)
+      const approval = permissions.request({ projectId: project.id, action: 'git.push', risk: 'high', title: `${status.branch} dalı gönderilecek`, details: [`git push (${status.upstream ?? 'uzak dal yok'}, ${status.ahead} commit)`] })
+      pushes.add(approval.id)
+      return approval
+    }),
+
+    'terminal.list': h(inProject, i => terminals.list(i.projectId)),
+    'terminal.create': h(s.object({ projectId: id, cols: s.int(2, 500), rows: s.int(1, 300) }), i => terminals.create(i.projectId, root(i.projectId), settings.get('terminal.shell'), i.cols, i.rows)),
+    'terminal.history': h(withId, i => terminals.history(i.id)),
+    'terminal.write': h(s.object({ id, data: s.string(100_000) }), i => terminals.write(i.id, i.data)),
+    'terminal.resize': h(s.object({ id, cols: s.int(2, 500), rows: s.int(1, 300) }), i => terminals.resize(i.id, i.cols, i.rows)),
+    'terminal.close': h(withId, i => terminals.close(i.id)),
+
+    'preview.servers': h(inProject, i => findServers([...processes.list(i.projectId).map(p => p.output), ...terminals.list(i.projectId).map(t => terminals.history(t.id))])),
+    'preview.capture': h(s.object({ x: s.int(0, 20_000), y: s.int(0, 20_000), width: s.int(1, 20_000), height: s.int(1, 20_000) }), async area => attachments.add('onizleme.png', await desktop.capture(area))),
+    'attachments.image': h(s.object({ name: s.string(160), data: { parse: v => { if (!(v instanceof Uint8Array) || v.length > 15_000_000) throw new Error('Geçersiz görsel'); return v } } as Schema<Uint8Array> }), i => attachments.add(i.name || 'pano.png', Buffer.from(i.data))),
+
+    'obsidian.status': h(s.none(), () => ({ ...obsidian.status(), pages: obsidian.pages() })),
+    'obsidian.pick': h(s.none(), async () => {
+      const folder = await desktop.pickFolder('Obsidian kasasını seç')
+      if (!folder) return null
+      settings.set('obsidian.vault', folder)
+      return obsidian.status()
+    }),
+    'obsidian.suggest': h(inProject, i => obsidian.suggest(projects.get(i.projectId))),
+    'obsidian.page': h(inProject, i => obsidian.read(projects.get(i.projectId))),
+    'obsidian.notes': h(inProject, i => obsidian.list(i.projectId)),
+    'obsidian.queue': h(s.object({ projectId: id, kind: s.oneOf('decision', 'measurement', 'status', 'next'), text: s.string(4000, 1) }), i => obsidian.queue(projects.get(i.projectId), i.kind, i.text)),
+    'obsidian.write': h(s.object({ projectId: id, id }), i => obsidian.write(projects.get(i.projectId), i.id)),
+    'obsidian.reject': h(withId, i => obsidian.reject(i.id)),
+
+    'storage.info': h(s.none(), () => ({
+      dir: studio.dir, database: fs.statSync(path.join(studio.dir, 'trio.db')).size, checkpoints: checkpoints.usage(),
+      backups: listBackups(studio.dir).map(b => ({ name: b.name, size: b.size, at: fs.statSync(b.file).mtimeMs }))
+    })),
+    'storage.backup': h(s.none(), () => studio.maintain(true)),
+    'storage.open': h(s.none(), () => desktop.openFolder(studio.dir)),
+    'storage.restore': h(s.object({ name: s.string(80, 1) }), ({ name }) => {
+      const found = listBackups(studio.dir).find(b => b.name === name)
+      if (!found) throw new Error('Yedek bulunamadı.')
+      if (engine.runningCount()) throw new Error('Görev sürerken yedekten dönülemez.')
+      fs.writeFileSync(path.join(studio.dir, 'geri-yukle.txt'), name)
+      desktop.restart()
+    })
+  }
+}
+export type Handlers = ReturnType<typeof createHandlers>
+export type Channel = keyof Handlers
+
+export async function dispatch(handlers: Handlers, channel: unknown, input: unknown) {
+  if (typeof channel !== 'string' || !Object.hasOwn(handlers, channel)) throw new Error('Bilinmeyen işlem.')
+  const handler = handlers[channel as Channel] as { input: Schema<unknown>; run: (input: unknown) => unknown }
+  return handler.run(handler.input.parse(input))
+}

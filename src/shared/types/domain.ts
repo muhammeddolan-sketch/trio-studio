@@ -1,0 +1,366 @@
+export type ProviderId = 'claude' | 'codex' | 'antigravity'
+export type StepKind = 'chat' | 'plan' | 'design' | 'code' | 'review' | 'test' | 'doc' | 'research'
+export type TaskStatus =
+  | 'queued' | 'preparing' | 'running' | 'approval' | 'quota' | 'paused'
+  | 'succeeded' | 'failed' | 'cancelled' | 'recovery'
+export type StepStatus = 'waiting' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'skipped'
+
+export interface VerifyCommand {
+  id: string
+  command: string
+  approved: boolean
+  auto: boolean
+}
+
+export interface ProjectSettings {
+  excludes: string[]
+  verify: VerifyCommand[]
+  obsidianPage: string | null
+  autonomy: 'inherit' | 'controlled' | 'ask'
+}
+
+export interface Project {
+  id: string
+  name: string
+  path: string
+  favorite: boolean
+  archivedAt: number | null
+  createdAt: number
+  openedAt: number
+  missing: boolean
+  settings: ProjectSettings
+}
+
+export interface Conversation {
+  id: string
+  projectId: string
+  title: string
+  autoTitle: boolean
+  pinned: boolean
+  archivedAt: number | null
+  createdAt: number
+  updatedAt: number
+  draft: string
+}
+
+export interface Attachment {
+  id: string
+  name: string
+  kind: 'image' | 'file'
+  size: number
+}
+
+export interface Message {
+  id: string
+  seq: number
+  conversationId: string
+  role: 'user' | 'assistant' | 'system'
+  content: string
+  status: 'done' | 'streaming' | 'error' | 'cancelled'
+  provider: ProviderId | null
+  agentId: string | null
+  agentName: string | null
+  taskId: string | null
+  createdAt: number
+  editedAt: number | null
+  attachments: Attachment[]
+  files: string[]
+}
+
+export interface Agent {
+  id: string
+  slug: string
+  name: string
+  icon: string
+  color: string
+  description: string
+  provider: ProviderId
+  model: string | null
+  fallbackProvider: ProviderId | null
+  fallbackModel: string | null
+  kind: StepKind
+  instructions: string
+  canWrite: boolean
+  priority: 'low' | 'normal' | 'high'
+  enabled: boolean
+  projectIds: string[] | null
+  builtinKey: string | null
+  sort: number
+}
+
+export interface TeamMember {
+  agentId: string
+  kind: StepKind
+  stage: number
+  enabled: boolean
+}
+
+export interface Team {
+  id: string
+  name: string
+  description: string
+  builtinKey: string | null
+  sort: number
+  members: TeamMember[]
+}
+
+export interface RouteStep {
+  agentId: string
+  kind: StepKind
+  stage: number
+  provider?: ProviderId | null
+  model?: string | null
+}
+
+export interface Route {
+  teamId: string | null
+  intent: StepKind
+  complexity: 'simple' | 'normal' | 'complex'
+  write: boolean
+  project: boolean
+  reason: string
+  steps: RouteStep[]
+}
+
+export interface Usage {
+  input: number
+  cached: number
+  output: number
+}
+
+export interface TaskStep {
+  id: string
+  taskId: string
+  position: number
+  stage: number
+  kind: StepKind
+  agentId: string
+  agentName: string
+  provider: ProviderId | null
+  model: string | null
+  status: StepStatus
+  text: string
+  error: string | null
+  startedAt: number | null
+  finishedAt: number | null
+  usage: Usage | null
+}
+
+export interface Task {
+  id: string
+  projectId: string
+  conversationId: string
+  messageId: string
+  replyId: string
+  title: string
+  prompt: string
+  status: TaskStatus
+  priority: number
+  position: number
+  createdAt: number
+  startedAt: number | null
+  finishedAt: number | null
+  error: string | null
+  note: string | null
+  route: Route
+  attempt: number
+  dependsOn: string[]
+  steps: TaskStep[]
+}
+
+export interface SendInput {
+  /** Kullanıcı mesajının kimliği. Aynı kimlikle ikinci gönderim yeni görev açmaz. */
+  id: string
+  conversationId: string
+  text: string
+  attachments: Attachment[]
+  files: string[]
+  excluded: string[]
+  teamId: string | null
+  agentId: string | null
+  provider: ProviderId | null
+  model: string | null
+  skip: number[]
+  priority: number
+  dependsOn: string[]
+}
+
+export interface RoutePreview {
+  route: Route
+  command: string | null
+  steps: { agentId: string; agentName: string; kind: StepKind; stage: number; provider: ProviderId; model: string | null; left: number | null; note: string | null; blocked: boolean }[]
+}
+
+export type TaskEventType =
+  | 'stage' | 'context' | 'tool' | 'switch' | 'approval' | 'change' | 'command' | 'verify' | 'warning' | 'error'
+
+export interface TaskEvent {
+  id: number
+  taskId: string
+  stepId: string | null
+  at: number
+  type: TaskEventType
+  data: Record<string, unknown>
+}
+
+export type ToolAction = 'read' | 'search' | 'edit' | 'create' | 'delete' | 'command' | 'other'
+
+export type ActionKind =
+  | 'file.create' | 'file.modify' | 'file.delete' | 'package.install' | 'package.remove'
+  | 'command.run' | 'git.commit' | 'git.push' | 'obsidian.write'
+export type Verdict = 'allow' | 'ask' | 'deny'
+
+export interface Approval {
+  id: string
+  projectId: string
+  taskId: string | null
+  action: ActionKind
+  title: string
+  details: string[]
+  risk: 'normal' | 'high'
+  status: 'pending' | 'approved' | 'rejected' | 'expired'
+  createdAt: number
+  decidedAt: number | null
+}
+
+export type MemoryCategory =
+  | 'purpose' | 'architecture' | 'stack' | 'design' | 'standards' | 'preference'
+  | 'decision' | 'fix' | 'issue' | 'todo' | 'summary'
+
+export interface Memory {
+  id: string
+  projectId: string
+  category: MemoryCategory
+  content: string
+  source: 'user' | 'model' | 'auto' | 'obsidian'
+  sourceRef: string | null
+  files: string[]
+  importance: 1 | 2 | 3
+  pinned: boolean
+  status: 'active' | 'suggested' | 'disabled' | 'outdated'
+  createdAt: number
+  updatedAt: number
+}
+
+export interface CheckpointFile {
+  id: number
+  path: string
+  action: 'create' | 'modify' | 'delete'
+  status: 'pending' | 'applied' | 'rejected' | 'reverted' | 'conflict'
+  added: number
+  removed: number
+  beforeHash: string | null
+  afterHash: string | null
+}
+
+export interface Checkpoint {
+  id: string
+  projectId: string
+  taskId: string | null
+  name: string
+  kind: 'task' | 'edit' | 'undo'
+  status: 'pending' | 'applying' | 'applied' | 'partial' | 'reverted' | 'rejected'
+  createdAt: number
+  files: CheckpointFile[]
+}
+
+export interface QuotaRow {
+  group: string
+  label: string
+  window: '5h' | 'week' | 'other'
+  left: number
+  resetAt: number | null
+}
+
+export interface QuotaState {
+  provider: ProviderId
+  status: 'idle' | 'loading' | 'ready' | 'error'
+  rows: QuotaRow[]
+  updatedAt: number | null
+  error: string | null
+}
+
+export interface ModelInfo {
+  id: string
+  name: string
+  group?: string
+}
+
+export interface ProviderInfo {
+  id: ProviderId
+  name: string
+  installed: boolean
+  enabled: boolean
+  path: string | null
+  version: string | null
+  models: ModelInfo[]
+  files: boolean
+}
+
+export interface FileEntry {
+  path: string
+  name: string
+  dir: boolean
+  size: number
+  secret: boolean
+}
+
+export interface FileContent {
+  path: string
+  content: string
+  hash: string
+  size: number
+  readonly: string | null
+}
+
+export interface SelectedFile {
+  path: string
+  score: number
+  reason: string
+  size: number
+  pinned: boolean
+}
+
+export interface IndexStatus {
+  projectId: string
+  state: 'idle' | 'scanning' | 'ready' | 'error'
+  files: number
+  indexed: number
+  truncated: boolean
+  updatedAt: number | null
+  error: string | null
+}
+
+export interface ProcessInfo {
+  id: string
+  projectId: string
+  taskId: string | null
+  command: string
+  startedAt: number
+  finishedAt: number | null
+  exitCode: number | null
+  output: string
+}
+
+export type AppEvent =
+  | { type: 'projects' }
+  | { type: 'conversations'; projectId: string }
+  | { type: 'message'; message: Message }
+  | { type: 'message.removed'; conversationId: string; id: string }
+  | { type: 'task'; task: Task }
+  | { type: 'step.text'; taskId: string; stepId: string; text: string }
+  | { type: 'task.event'; event: TaskEvent }
+  | { type: 'approval'; approval: Approval }
+  | { type: 'checkpoint'; projectId: string }
+  | { type: 'memories'; projectId: string }
+  | { type: 'agents' }
+  | { type: 'quota'; quota: QuotaState }
+  | { type: 'providers' }
+  | { type: 'files'; projectId: string; dirs: string[] }
+  | { type: 'index'; status: IndexStatus }
+  | { type: 'process'; process: ProcessInfo }
+  | { type: 'terminal.data'; id: string; data: string }
+  | { type: 'terminal.exit'; id: string; code: number }
+  | { type: 'preview.console'; level: string; text: string }
+  | { type: 'settings' }
+  | { type: 'toast'; kind: 'info' | 'success' | 'error'; text: string }

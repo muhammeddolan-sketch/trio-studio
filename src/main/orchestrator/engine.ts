@@ -1,0 +1,825 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import type { ActionKind, Approval, Attachment, Checkpoint, CheckpointFile, Project, ProviderId, Route, RoutePreview, SelectedFile, SendInput, StepKind, Task, TaskEvent, TaskEventType, TaskStatus, TaskStep } from '../../shared/types/domain.ts'
+import { providerNames } from '../../shared/constants/settings.ts'
+import { clip, oneLine } from '../../shared/text.ts'
+import type { Agents } from '../agents/agents.ts'
+import type { Change, Checkpoints } from '../checkpoints/checkpoints.ts'
+import { newId, parse, type Db } from '../database/db.ts'
+import type { Indexer } from '../indexing/indexer.ts'
+import { sections } from '../indexing/store.ts'
+import type { MemoryStore } from '../memory/memory.ts'
+import { classifyCommand, type Permissions } from '../permissions/permissions.ts'
+import type { Projects } from '../projects/projects.ts'
+import { resolveInside } from '../projects/safety.ts'
+import type { Providers } from '../providers/registry.ts'
+import { ProviderError, type RunEvent } from '../providers/types.ts'
+import type { Bus } from '../services/bus.ts'
+import { titleFrom, type Conversations } from '../services/conversations.ts'
+import type { Processes } from '../services/processes.ts'
+import type { SettingsService } from '../services/settings.ts'
+import { choose, type Choice } from './policy.ts'
+import { buildPrompt, diffText } from './prompt.ts'
+import { applyBlock, parseFileBlocks, parseRequests, parseVerdict } from './protocol.ts'
+import { routeMessage, writes, type SlashCommand } from './router.ts'
+import { attachmentDir, type Workspace, type Workspaces } from './workspace.ts'
+
+export interface EngineDeps {
+  db: Db
+  bus: Bus
+  settings: SettingsService
+  projects: Projects
+  conversations: Conversations
+  agents: Agents
+  memory: MemoryStore
+  checkpoints: Checkpoints
+  permissions: Permissions
+  providers: Providers
+  workspaces: Workspaces
+  indexer: Indexer
+  processes: Processes
+  attachmentPath: (attachment: Attachment) => string
+  /** Obsidian notlarından göreve uyan bölüm. */
+  notes: (project: Project, text: string) => Promise<string | null>
+  finished: (task: Task, checkpoints: Checkpoint[]) => void
+  notify: (title: string, body: string, projectId: string) => void
+  emptyDir: string
+}
+
+interface Options {
+  text: string
+  command: SlashCommand | null
+  attachments: Attachment[]
+  files: string[]
+  excluded: string[]
+  provider: ProviderId | null
+  model: string | null
+  /** Yarım kalan işin dosyaları çalışma kopyasında duruyor. */
+  kept: boolean
+  rounds: number
+  verifyLater: boolean
+}
+interface Run {
+  task: Task
+  options: Options
+  project: Project
+  abort: AbortController
+  claims: Set<string>
+  pause: boolean
+  files: SelectedFile[]
+  workspace: Workspace | null
+}
+
+const active: TaskStatus[] = ['queued', 'preparing', 'running', 'approval', 'quota', 'paused', 'recovery']
+const delay = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+  const timer = setTimeout(resolve, ms)
+  signal.addEventListener('abort', () => { clearTimeout(timer); reject(new ProviderError('cancelled', 'İptal edildi.')) }, { once: true })
+})
+
+class Waiting extends Error {
+  readonly choice: Choice
+  constructor(choice: Choice) { super(choice.reason ?? 'Kota bekleniyor'); this.choice = choice }
+}
+
+/** Görevleri sıraya alır, uzmanları çalıştırır, farkı izin kapısından geçirip projeye yazar. */
+export class Engine {
+  readonly #d: EngineDeps
+  readonly #running = new Map<string, Run>()
+  readonly #busy = new Map<ProviderId, number>()
+  readonly #turns: (() => void)[] = []
+  /** Bekleyen görev → aynı dosyalarda çalışan görev. */
+  readonly #blocked = new Map<string, string>()
+  #timer: NodeJS.Timeout | undefined
+  #stopping = false
+
+  constructor(deps: EngineDeps) { this.#d = deps }
+
+  // ── Kayıtlar ────────────────────────────────────────────────
+
+  #step = (r: any): TaskStep => ({
+    id: r.id, taskId: r.task_id, position: r.position, stage: r.stage, kind: r.kind, agentId: r.agent_id, agentName: r.agent_name,
+    provider: r.provider, model: r.model, status: r.status, text: r.text, error: r.error, startedAt: r.started_at, finishedAt: r.finished_at, usage: parse(r.usage, null)
+  })
+  #task = (r: any): Task => ({
+    id: r.id, projectId: r.project_id, conversationId: r.conversation_id, messageId: r.message_id, replyId: r.reply_id, title: r.title, prompt: r.prompt,
+    status: r.status, priority: r.priority, position: r.position, createdAt: r.created_at, startedAt: r.started_at, finishedAt: r.finished_at,
+    error: r.error, note: r.note, route: parse<Route>(r.route, null as never), attempt: r.attempt,
+    dependsOn: this.#d.db.all<{ depends_on: string }>('SELECT depends_on FROM task_dependencies WHERE task_id=?', r.id).map(d => d.depends_on),
+    steps: this.#d.db.all('SELECT * FROM task_steps WHERE task_id=? ORDER BY position', r.id).map(this.#step)
+  })
+  get(id: string) {
+    const row = this.#d.db.get<any>('SELECT * FROM tasks WHERE id=?', id)
+    if (!row) throw new Error('Görev bulunamadı.')
+    return this.#task(row)
+  }
+  list(projectId: string | null, limit = 100) {
+    return this.#d.db.all<any>(
+      `SELECT * FROM tasks WHERE (? IS NULL OR project_id=?) ORDER BY status IN (${active.map(s => `'${s}'`).join(',')}) DESC, created_at DESC LIMIT ?`, projectId, projectId, limit
+    ).map(this.#task)
+  }
+  events(taskId: string): TaskEvent[] {
+    return this.#d.db.all<any>('SELECT * FROM task_events WHERE task_id=? ORDER BY id', taskId)
+      .map(r => ({ id: r.id, taskId: r.task_id, stepId: r.step_id, at: r.at, type: r.type, data: parse(r.data, {}) }))
+  }
+  #options(id: string) { return parse<Options>(this.#d.db.get<{ options: string }>('SELECT options FROM tasks WHERE id=?', id)?.options, {} as Options) }
+  #setOptions(id: string, patch: Partial<Options>) { this.#d.db.update('tasks', id, { options: JSON.stringify({ ...this.#options(id), ...patch }) }) }
+
+  #set(id: string, row: Record<string, string | number | null>) {
+    this.#d.db.update('tasks', id, row)
+    const task = this.get(id)
+    const run = this.#running.get(id)
+    if (run) run.task = task
+    this.#d.bus.emit({ type: 'task', task })
+    return task
+  }
+  #setStep(taskId: string, id: string, row: Record<string, string | number | null>) {
+    this.#d.db.update('task_steps', id, row)
+    this.#set(taskId, {})
+  }
+  #event(taskId: string, type: TaskEventType, data: Record<string, unknown>, stepId: string | null = null) {
+    const at = Date.now()
+    const id = this.#d.db.insert('task_events', { task_id: taskId, step_id: stepId, at, type, data: JSON.stringify(data) })
+    this.#d.bus.emit({ type: 'task.event', event: { id, taskId, stepId, at, type, data } })
+    return id
+  }
+
+  // ── Gönderme ────────────────────────────────────────────────
+
+  #route(projectId: string, input: Pick<SendInput, 'text' | 'teamId' | 'agentId' | 'files' | 'skip'>) {
+    const agents = this.#d.agents.available(projectId)
+    const { parsed, route } = routeMessage(input.text, { agents, teams: this.#d.agents.teams(), teamId: input.teamId, agentId: input.agentId, hasFiles: input.files.length > 0 })
+    const steps = route.steps.filter((_, i) => !input.skip.includes(i))
+    if (!steps.length) throw new Error('En az bir uzman seçili olmalı.')
+    return { parsed, route: { ...route, steps, write: route.write && steps.some(s => writes(s, agents)) } }
+  }
+
+  #choose(agentId: string, route: Route, options: Pick<Options, 'provider' | 'model' | 'attachments'>, step: { provider?: ProviderId | null; model?: string | null }, exclude?: Set<ProviderId>) {
+    const agent = this.#d.agents.get(agentId)
+    return choose({
+      agent, complexity: route.complexity, forced: step.provider ?? options.provider, model: step.model ?? options.model, quotas: this.#d.providers.quotas(), settings: this.#d.settings.all(),
+      usable: id => this.#d.providers.usable(id), exclude, needsImages: options.attachments.some(a => a.kind === 'image')
+    })
+  }
+
+  preview(projectId: string, input: Omit<SendInput, 'id' | 'conversationId' | 'priority' | 'dependsOn' | 'excluded'>): RoutePreview {
+    const { parsed, route } = this.#route(projectId, { ...input, skip: [] })
+    return {
+      route, command: parsed.command,
+      steps: route.steps.map(step => {
+        const choice = this.#choose(step.agentId, route, input, step)
+        return {
+          agentId: step.agentId, agentName: this.#d.agents.get(step.agentId).name, kind: step.kind, stage: step.stage,
+          provider: choice.provider, model: choice.model, left: choice.left, note: choice.reason, blocked: choice.action !== 'run'
+        }
+      })
+    }
+  }
+
+  /** `existing`: mesaj zaten var. `prepare` denetimlerden sonra çalışır; gönderilemeyen istek sohbeti değiştirmez. */
+  send(input: SendInput, existing?: { messageId: string; seq?: number; prepare: () => void }) {
+    const { db, conversations } = this.#d
+    const done = db.get<{ id: string }>('SELECT id FROM tasks WHERE message_id=?', input.id)
+    if (done && !existing) return this.get(done.id)
+    const conversation = conversations.get(input.conversationId)
+    const project = this.#d.projects.get(conversation.projectId)
+    if (project.archivedAt) throw new Error('Arşivdeki projede görev başlatılamaz.')
+    if (project.missing) throw new Error('Proje klasörü bulunamadı. Klasörü yeniden bağla.')
+    const { parsed, route } = this.#route(project.id, input)
+    const text = parsed.text || (parsed.command === 'summary' ? 'Bu sohbeti kısa maddelerle özetle: kararlar, yapılanlar, açık kalanlar.' : '')
+    if (!text && !input.attachments.length && !parsed.command) throw new Error('Bir istek yaz.')
+    const id = newId()
+    const replyId = newId()
+    const agents = new Map(this.#d.agents.list().map(a => [a.id, a]))
+    const options: Options = {
+      text: text || 'Ekteki dosyayı incele.', command: parsed.command, attachments: input.attachments, files: input.files, excluded: input.excluded,
+      provider: input.provider, model: input.model, kept: false, rounds: 0, verifyLater: false
+    }
+    db.tx(() => {
+      const first = agents.get(route.steps[0]!.agentId)!
+      if (existing) existing.prepare()
+      else conversations.add(conversation.id, { id: input.id, role: 'user', content: input.text.trim(), attachments: input.attachments, files: input.files, taskId: id })
+      conversations.add(conversation.id, { id: replyId, seq: existing?.seq, role: 'assistant', content: '', status: 'streaming', taskId: id, agentId: first.id, agentName: route.steps.length > 1 ? 'Ekip' : first.name })
+      const last = db.get<{ p: number | null }>("SELECT max(position) p FROM tasks")!.p ?? 0
+      db.insert('tasks', {
+        id, project_id: project.id, conversation_id: conversation.id, message_id: existing?.messageId ?? input.id, reply_id: replyId, title: titleFrom(text || input.text),
+        prompt: input.text, status: 'queued', priority: input.priority, position: last + 1, created_at: Date.now(), route: JSON.stringify(route), options: JSON.stringify(options)
+      })
+      for (const dep of input.dependsOn) db.insert('task_dependencies', { task_id: id, depends_on: this.get(dep).id })
+      route.steps.forEach((s, position) => this.#addStep(id, position, s.stage, s.kind, s.agentId))
+      conversations.update(conversation.id, { draft: '' })
+    })
+    this.#set(id, {})
+    this.#schedule()
+    return this.get(id)
+  }
+
+  #addStep(taskId: string, position: number, stage: number, kind: StepKind, agentId: string) {
+    const id = newId()
+    this.#d.db.insert('task_steps', { id, task_id: taskId, position, stage, kind, agent_id: agentId, agent_name: this.#d.agents.get(agentId).name, status: 'waiting' })
+    return id
+  }
+
+  /** Yanıtı aynı yerde yeniden üretir. Eski yanıt silinir, yazılmış dosyalar geri dönüş noktasında durur. */
+  regenerate(replyId: string) {
+    const reply = this.#d.conversations.message(replyId)
+    const old = reply.taskId ? this.get(reply.taskId) : null
+    if (!old) throw new Error('Bu yanıt yeniden üretilemez.')
+    if (active.includes(old.status)) throw new Error('Görev sürüyor. Önce iptal et.')
+    return this.#resend(old, this.#d.conversations.message(old.messageId).content, { seq: reply.seq, prepare: () => this.#d.conversations.removeMessage(replyId) })
+  }
+
+  /** Mesajı düzenler ve yeniden gönderir; sonraki mesajlar arşiv kopyasında kalır. */
+  editAndSend(messageId: string, content: string) {
+    const message = this.#d.conversations.message(messageId)
+    if (message.role !== 'user' || !content.trim()) throw new Error('Yalnızca kendi mesajını düzenleyebilirsin.')
+    const row = this.#d.db.get<any>('SELECT * FROM tasks WHERE message_id=? ORDER BY created_at DESC', messageId)
+    const busy = this.#d.db.get("SELECT 1 FROM tasks WHERE conversation_id=? AND status IN ('queued','preparing','running')", message.conversationId)
+    if (busy) throw new Error('Bu sohbette görev sürüyor. Önce iptal et.')
+    return this.#resend(row ? this.#task(row) : null, content, { prepare: () => { this.#d.conversations.rewind(messageId, content.trim()) } }, message.conversationId, messageId)
+  }
+
+  #resend(old: Task | null, text: string, existing: { seq?: number; prepare: () => void }, conversationId = old!.conversationId, messageId = old!.messageId) {
+    const options = old ? this.#options(old.id) : null
+    return this.send({
+      id: messageId, conversationId, text, attachments: options?.attachments ?? this.#d.conversations.message(messageId).attachments, files: options?.files ?? [], excluded: options?.excluded ?? [],
+      teamId: old?.route.teamId ?? null, agentId: null, provider: options?.provider ?? null, model: options?.model ?? null, skip: [], priority: old?.priority ?? 0, dependsOn: []
+    }, { messageId, ...existing })
+  }
+
+  // ── Sıra ────────────────────────────────────────────────────
+
+  start() {
+    const { db } = this.#d
+    for (const { id } of db.all<{ id: string }>("SELECT id FROM tasks WHERE status IN ('preparing','running')")) {
+      db.run("UPDATE task_steps SET status='waiting', error=NULL WHERE task_id=? AND status='running'", id)
+      this.#toRecovery(id)
+    }
+    this.#d.workspaces.reclaim(new Set(db.all<{ id: string }>(`SELECT id FROM tasks WHERE status IN (${active.map(s => `'${s}'`).join(',')})`).map(t => t.id)))
+    this.#timer = setInterval(() => this.#wake(), 60_000)
+    this.#timer.unref()
+    this.#d.bus.on(event => { if (event.type === 'quota' && event.quota.status === 'ready') this.#wake() })
+    this.#schedule()
+  }
+
+  #toRecovery(id: string) {
+    const task = this.get(id)
+    this.#setOptions(id, { kept: task.steps.some(s => s.status === 'succeeded' && s.kind === 'code') })
+    this.#d.conversations.edit(task.replyId, { status: 'cancelled', content: this.#compose(task) })
+    this.#set(id, { status: 'recovery', note: 'Uygulama görev sürerken kapandı. Kaldığı adımdan sürdürebilir veya iptal edebilirsin.' })
+  }
+
+  /** Kotası yenilenen görevleri yeniden sıraya alır. */
+  #wake() {
+    for (const { id } of this.#d.db.all<{ id: string }>("SELECT id FROM tasks WHERE status='quota'")) {
+      const task = this.get(id)
+      const next = task.steps.find(s => s.status === 'waiting')
+      const route = task.route.steps[next?.position ?? 0]
+      if (next && this.#choose(next.agentId, task.route, this.#options(id), route ?? {}).action === 'run') this.#set(id, { status: 'queued', note: null })
+    }
+    this.#schedule()
+  }
+
+  #schedule() {
+    if (this.#stopping) return
+    const { db, settings } = this.#d
+    for (const { id } of db.all<{ id: string }>("SELECT id FROM tasks WHERE status='queued' ORDER BY priority DESC, position")) {
+      if (this.#running.size >= settings.get('tasks.parallel')) return
+      if (this.#running.has(this.#blocked.get(id) ?? '')) continue
+      this.#blocked.delete(id)
+      const task = this.get(id)
+      const wait = task.dependsOn.map(d => this.get(d))
+      const broken = wait.find(w => ['failed', 'cancelled'].includes(w.status))
+      if (broken) { this.#fail(id, `Bağlı olduğu görev tamamlanmadı: ${broken.title}`); continue }
+      const before = wait.find(w => w.status !== 'succeeded')
+      const same = [...this.#running.values()].find(r => r.task.conversationId === task.conversationId)
+      const note = before ? `Önce bitmeli: ${before.title}` : same ? 'Aynı sohbetteki görev bitince başlayacak' : null
+      if (note) { if (task.note !== note) this.#set(id, { note }); continue }
+      void this.#run(task)
+    }
+  }
+
+  async #turn(provider: ProviderId, signal: AbortSignal, waiting: () => void) {
+    const free = () => (this.#busy.get(provider) ?? 0) < this.#d.settings.get('tasks.perProvider')
+    if (!free()) waiting()
+    while (!free()) {
+      await new Promise<void>(resolve => { this.#turns.push(resolve); signal.addEventListener('abort', () => resolve(), { once: true }) })
+      if (signal.aborted) throw new ProviderError('cancelled', 'İptal edildi.')
+    }
+    this.#busy.set(provider, (this.#busy.get(provider) ?? 0) + 1)
+    return () => {
+      this.#busy.set(provider, this.#busy.get(provider)! - 1)
+      for (const next of this.#turns.splice(0)) next()
+    }
+  }
+
+  // ── Çalıştırma ──────────────────────────────────────────────
+
+  async #run(task: Task) {
+    const options = this.#options(task.id)
+    const run: Run = { task, options, project: this.#d.projects.get(task.projectId), abort: new AbortController(), claims: new Set(), pause: false, files: [], workspace: null }
+    this.#running.set(task.id, run)
+    let keep = false
+    try {
+      this.#set(task.id, { status: 'preparing', started_at: task.startedAt ?? Date.now(), error: null, note: null })
+      this.#d.conversations.edit(task.replyId, { status: 'streaming' })
+      if (task.route.project && !(await this.#prepare(run))) { keep = options.kept; return }
+      this.#set(task.id, { status: 'running' })
+      const stages = [...new Set(task.steps.map(s => s.stage))].sort((a, b) => a - b)
+      for (const stage of stages) {
+        const steps = run.task.steps.filter(s => s.stage === stage && s.status === 'waiting')
+        if (!steps.length) continue
+        if (run.pause) { keep = true; this.#pauseNow(run); return }
+        this.#event(task.id, 'stage', { stage, total: stages.length, agents: steps.map(s => s.agentName) })
+        const isWriter = (s: TaskStep) => run.task.route.write && writes({ agentId: s.agentId, kind: s.kind, stage }, this.#d.agents.list())
+        await Promise.all(steps.filter(s => !isWriter(s)).map(s => this.#execute(run, s, false)))
+        for (const s of steps.filter(isWriter)) await this.#execute(run, s, true)
+      }
+      if (run.pause) { keep = true; this.#pauseNow(run); return }
+      await this.#reviewRounds(run)
+      if (run.workspace && run.task.route.write) await this.#deliver(run)
+      else this.#complete(task.id)
+    } catch (error) {
+      if (this.#stopping) { this.#d.db.run("UPDATE task_steps SET status='waiting' WHERE task_id=? AND status IN ('running','cancelled')", task.id); this.#toRecovery(task.id); keep = true }
+      else if (error instanceof Waiting) {
+        keep = true
+        this.#setOptions(task.id, { kept: run.task.steps.some(s => s.status === 'succeeded' && s.kind === 'code') })
+        this.#set(task.id, { status: 'quota', note: `${error.message}.${error.choice.resetAt ? ` Yenilenme: ${new Date(error.choice.resetAt).toLocaleString('tr-TR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}` })
+      } else if (run.abort.signal.aborted) this.#cancelled(task.id)
+      else this.#fail(task.id, (error as Error).message)
+    } finally {
+      this.#running.delete(task.id)
+      if (!keep) this.#d.workspaces.release(task.id)
+      this.#schedule()
+    }
+  }
+
+  #pauseNow(run: Run) {
+    this.#setOptions(run.task.id, { kept: run.task.steps.some(s => s.status === 'succeeded' && s.kind === 'code') })
+    this.#set(run.task.id, { status: 'paused', note: 'Tamamlanan adımlar saklandı. Sürdürünce sonraki adımdan başlar.' })
+  }
+
+  /** Dosyaları seçer, çalışma kopyasını tazeler. Aynı dosyalarda başka görev varsa sırayı bırakır. */
+  async #prepare(run: Run) {
+    const { task, options, project, abort } = run
+    run.files = await this.selectFiles(project.id, options.text, options)
+    if (task.route.write) {
+      const top = run.files[0]?.score ?? 0
+      run.claims = new Set(run.files.filter(f => f.pinned || f.score >= top * 0.6).slice(0, 4).map(f => f.path))
+      const rival = [...this.#running.values()].find(r => r !== run && r.project.id === project.id && r.task.route.write && [...r.claims].some(c => run.claims.has(c)))
+      if (rival) {
+        this.#blocked.set(task.id, rival.task.id)
+        this.#set(task.id, { status: 'queued', note: `"${rival.task.title}" aynı dosyalarda çalışıyor, bitince başlayacak` })
+        return false
+      }
+    }
+    if (run.files.length) this.#event(task.id, 'context', { files: run.files })
+    run.workspace = this.#d.workspaces.acquire(project, task.id)
+    if (!options.kept) await run.workspace.sync(abort.signal)
+    if (abort.signal.aborted) throw new ProviderError('cancelled', 'İptal edildi.')
+    const locked = run.workspace.skipped.filter(s => s.reason !== 'gizli')
+    if (locked.length) this.#event(task.id, 'warning', { text: `Asistana verilmeyen dosyalar: ${locked.slice(0, 5).map(s => `${s.path} (${s.reason})`).join(', ')}` })
+    return true
+  }
+
+  async selectFiles(projectId: string, text: string, options: { files: string[]; excluded: string[] }) {
+    const limit = this.#d.settings.get('index.maxFiles')
+    const recent = this.#d.checkpoints.list(projectId, { limit: 5 }).flatMap(c => c.files.map(f => f.path))
+    const ranked = await this.#d.indexer.use(projectId, store => store.rank(text, { limit, recent, pinned: options.files, excluded: options.excluded }))
+    return ranked ?? options.files.map((p): SelectedFile => ({ path: p, score: 100, reason: 'elle eklendi', size: 0, pinned: true }))
+  }
+
+  async #prompt(run: Run, step: TaskStep, provider: ProviderId, access: 'none' | 'read' | 'write', problem: string | null) {
+    const { options, project, task, workspace } = run
+    const { settings, conversations, memory, providers } = this.#d
+    const tools = providers.hasFiles(provider)
+    const budget = settings.get('index.contextChars')
+    const reply = conversations.message(task.replyId)
+    const recent = conversations.messages(task.conversationId, conversations.message(task.messageId).seq, options.command === 'summary' ? 60 : 6).messages.filter(m => m.content && m.role !== 'system')
+    const older = recent.length ? conversations.related(task.conversationId, options.text, recent[0]!.seq, 3) : []
+    const rules = access === 'none' ? null : await this.#rules(workspace)
+    const files = access === 'none' ? [] : run.files
+    let left = budget
+    const withContent = tools ? files : await Promise.all(files.map(async f => {
+      const data = await workspace?.read(f.path)
+      const content = data && !data.includes(0) ? sections(data.toString('utf8'), options.text, Math.min(left, Math.max(6000, budget / 2))) : undefined
+      left -= content?.length ?? 0
+      return { ...f, content: left < 0 ? undefined : content }
+    }))
+    const images = this.#images(run, provider)
+    const attachments = options.attachments.filter(a => a.kind === 'file').map(a => ({ name: a.name, content: clip(fs.readFileSync(this.#d.attachmentPath(a), 'utf8'), 20_000) }))
+    const edits = step.kind === 'review' && task.route.write ? await this.#pendingDiff(run) : null
+    return {
+      images: images.map(i => i.full),
+      text: buildPrompt({
+        agent: this.#d.agents.get(step.agentId), kind: step.kind, request: options.text, projectName: project.name, access, tools, rules,
+        memories: settings.get('memory.enabled') ? memory.relevant(project.id, options.text, access === 'none' ? 3 : settings.get('memory.items')) : [],
+        notes: access === 'none' ? null : await this.#d.notes(project, options.text).catch(() => null),
+        history: [...older, ...recent].filter(m => m.id !== reply.id), files: withContent,
+        previous: run.task.steps.filter(s => s.status === 'succeeded' && s.stage < step.stage && s.text).map(s => ({ name: s.agentName, text: s.text })),
+        diff: edits, problem, images: images.map(i => i.shown), attachments
+      })
+    }
+  }
+
+  /** Görseli çalışma klasörüne koyar: Claude yalnız kendi klasöründeki dosyayı açabilir. */
+  #images(run: Run, provider: ProviderId) {
+    const images = run.options.attachments.filter(a => a.kind === 'image')
+    if (!images.length || provider === 'antigravity') return []
+    const dir = path.join(run.workspace?.dir ?? path.join(this.#d.emptyDir, run.task.id), attachmentDir)
+    fs.mkdirSync(dir, { recursive: true })
+    return images.map(a => {
+      const name = path.basename(this.#d.attachmentPath(a))
+      fs.copyFileSync(this.#d.attachmentPath(a), path.join(dir, name))
+      return { full: path.join(dir, name), shown: `${attachmentDir}/${name}` }
+    })
+  }
+
+  async #rules(workspace: Workspace | null) {
+    for (const name of ['AGENTS.md', 'CLAUDE.md']) {
+      const text = (await workspace?.read(name))?.toString('utf8')
+      if (text && text.trim().length > 40) return text
+    }
+    return null
+  }
+
+  async #pendingDiff(run: Run) {
+    const edited = await run.workspace!.edited()
+    const text = (b: Buffer | null) => (b && !b.includes(0) ? b.toString('utf8') : null)
+    return edited.length ? diffText(edited.map(e => ({ path: e.path, before: text(this.#current(run.project.id, e.path)), after: text(e.data) }))) : null
+  }
+  #current(projectId: string, rel: string) { try { return this.#d.checkpoints.current(projectId, rel) } catch { return null } }
+
+  async #execute(run: Run, step: TaskStep, write: boolean, problem: string | null = null) {
+    const { task, options, abort } = run
+    const { providers, settings } = this.#d
+    const routeStep = task.route.steps[step.position]
+    const exclude = new Set<ProviderId>()
+    const before = write ? await run.workspace!.edited() : []
+    const access = write ? 'write' : task.route.project ? 'read' : 'none'
+    let retried = false
+    let last: ProviderError | null = null
+    for (;;) {
+      if (abort.signal.aborted) throw new ProviderError('cancelled', 'İptal edildi.')
+      const choice = this.#choose(step.agentId, task.route, options, routeStep ?? {}, exclude)
+      if (choice.action === 'wait') { this.#setStep(task.id, step.id, { status: 'waiting', started_at: null }); throw new Waiting(choice) }
+      if (choice.action === 'none') {
+        const error = last ?? new ProviderError('missing', choice.reason ?? 'Kullanılabilir asistan yok.')
+        this.#setStep(task.id, step.id, { status: 'failed', error: error.message, finished_at: Date.now() })
+        throw error
+      }
+      const { provider } = choice
+      if (choice.reason) this.#event(task.id, 'switch', { text: choice.reason, provider, model: choice.model }, step.id)
+      const live = this.#live(run, step)
+      const release = await this.#turn(provider, abort.signal, () => this.#event(task.id, 'stage', { text: `${providerNames[provider]} sırası bekleniyor` }, step.id))
+      try {
+        this.#setStep(task.id, step.id, { status: 'running', provider, model: choice.model, started_at: Date.now(), text: '', error: null })
+        const prompt = await this.#prompt(run, step, provider, access, problem)
+        const cwd = run.workspace?.dir ?? this.#scratch(task.id)
+        const result = await providers.run(provider, {
+          prompt: prompt.text, cwd, access, model: choice.model, images: prompt.images, signal: abort.signal, timeoutMs: settings.get('tasks.timeoutMinutes') * 60_000
+        }, live.emit)
+        if (write && !providers.hasFiles(provider)) await this.#applyBlocks(run, step, result.text)
+        this.#setStep(task.id, step.id, { status: 'succeeded', text: result.text, model: result.model ?? choice.model, usage: JSON.stringify(result.usage), finished_at: Date.now() })
+        return
+      } catch (error) {
+        const cancelled = abort.signal.aborted
+        const known = error instanceof ProviderError ? error : new ProviderError('unknown', (error as Error).message)
+        this.#setStep(task.id, step.id, { status: cancelled ? 'cancelled' : 'failed', error: known.message, finished_at: Date.now() })
+        if (cancelled) throw known
+        if (write) await run.workspace!.restore(before)
+        last = known
+        if (known.code === 'network' && !retried) {
+          retried = true
+          this.#event(task.id, 'warning', { text: 'Bağlantı koptu, bir kez daha deneniyor' }, step.id)
+          await delay(3000, abort.signal)
+        } else if (['quota', 'auth', 'missing', 'network', 'output'].includes(known.code)) {
+          this.#event(task.id, 'warning', { text: `${providerNames[provider]}: ${known.message}` }, step.id)
+          exclude.add(provider)
+        } else throw known
+      } finally { live.stop(); release() }
+    }
+  }
+
+  #scratch(taskId: string) {
+    const dir = path.join(this.#d.emptyDir, taskId)
+    fs.mkdirSync(dir, { recursive: true })
+    return dir
+  }
+
+  /** Aracın gerçek olaylarını arayüze ve kayda taşır; metni seyrelterek gönderir. */
+  #live(run: Run, step: TaskStep) {
+    const { bus, db } = this.#d
+    const seen = new Map<string, number>()
+    let text = ''
+    let timer: NodeJS.Timeout | undefined
+    let saved = 0
+    const flush = () => {
+      timer = undefined
+      const shown = parseRequests(parseFileBlocks(text).text).text
+      bus.emit({ type: 'step.text', taskId: run.task.id, stepId: step.id, text: shown })
+      if (Date.now() - saved > 1000) { saved = Date.now(); db.update('task_steps', step.id, { text: shown }) }
+    }
+    return {
+      stop: () => clearTimeout(timer),
+      emit: (event: RunEvent) => {
+        if (event.type === 'text') { text = event.text; timer ??= setTimeout(flush, 80) }
+        if (event.type !== 'tool') return
+        const data = { action: event.action, target: event.target, status: event.status }
+        if (['edit', 'create', 'delete'].includes(event.action)) run.claims.add(event.target)
+        const id = seen.get(event.id)
+        if (!id) { seen.set(event.id, this.#event(run.task.id, 'tool', data, step.id)); return }
+        db.run('UPDATE task_events SET data=? WHERE id=?', JSON.stringify(data), id)
+        bus.emit({ type: 'task.event', event: { id, taskId: run.task.id, stepId: step.id, at: Date.now(), type: 'tool', data } })
+      }
+    }
+  }
+
+  async #applyBlocks(run: Run, step: TaskStep, text: string) {
+    const { blocks, incomplete } = parseFileBlocks(text)
+    if (incomplete) throw new ProviderError('output', 'Dosya bloğu yarım geldi.')
+    for (const block of blocks) {
+      try {
+        const target = resolveInside(run.workspace!.dir, block.path)
+        const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : null
+        const next = applyBlock(block, current)
+        await run.workspace!.write(block.path, next === null ? null : Buffer.from(next))
+        this.#event(run.task.id, 'tool', { action: next === null ? 'delete' : current === null ? 'create' : 'edit', target: block.path, status: 'done' }, step.id)
+      } catch (error) { throw new ProviderError('output', (error as Error).message) }
+    }
+  }
+
+  // ── Denetim, yazma, doğrulama ───────────────────────────────
+
+  async #fix(run: Run, problem: string, label: string) {
+    const coder = run.task.steps.findLast(s => s.kind === 'code') ?? run.task.steps.findLast(s => ['test', 'doc'].includes(s.kind))
+    if (!coder) return false
+    this.#setOptions(run.task.id, { rounds: this.#options(run.task.id).rounds + 1 })
+    const last = run.task.steps.at(-1)!
+    const id = this.#addStep(run.task.id, last.position + 1, last.stage + 1, 'code', coder.agentId)
+    this.#set(run.task.id, {})
+    this.#event(run.task.id, 'stage', { text: label, agents: [coder.agentName] }, id)
+    await this.#execute(run, run.task.steps.find(s => s.id === id)!, true, problem)
+    return true
+  }
+  #canFix(run: Run) { return run.task.route.write && this.#options(run.task.id).rounds < this.#d.settings.get('tasks.fixRounds') }
+
+  async #reviewRounds(run: Run) {
+    if (!run.workspace) return
+    const wants = run.task.steps.filter(s => s.kind === 'review' && s.status === 'succeeded' && parseVerdict(s.text).fix)
+    const coded = run.task.steps.findLast(s => s.kind === 'code' && s.status === 'succeeded')
+    if (wants.length && coded && wants.some(w => w.position > coded.position) && this.#canFix(run)) {
+      await this.#fix(run, wants.map(w => `${w.agentName}:\n${parseVerdict(w.text).text}`).join('\n\n'), 'Denetim bulguları düzeltiliyor')
+    }
+  }
+
+  async #deliver(run: Run, failed: string | null = null) {
+    const { checkpoints, permissions } = this.#d
+    const { task, project } = run
+    const known = (hash: string) => checkpoints.known(hash)
+    const invalid: string[] = []
+    const { changes, blocked } = await run.workspace!.changes(rel => {
+      try { return checkpoints.current(project.id, rel) } catch { invalid.push(rel); return null }
+    }, known)
+    const usable = changes.filter((c: Change) => !invalid.includes(c.path))
+    if (blocked.length + invalid.length) this.#event(task.id, 'warning', { text: `Yazılmadı (gizli veya geçersiz yol): ${[...blocked, ...invalid].join(', ')}` })
+    if (!usable.length) {
+      this.#event(task.id, 'change', { files: [] })
+      return this.#complete(task.id, failed ?? (checkpoints.list(project.id, { taskId: task.id }).length ? null : 'Dosya değişmedi'))
+    }
+    let checkpoint = checkpoints.create(project.id, { taskId: task.id, name: task.title, kind: 'task' }, usable)
+    const action = (f: CheckpointFile): ActionKind => `file.${f.action}`
+    const pending = checkpoint.files.filter(f => f.status === 'pending')
+    const by = (verdict: string) => pending.filter(f => permissions.verdict(project, action(f)) === verdict).map(f => f.path)
+    const [allowed, denied, asked] = [by('allow'), by('deny'), by('ask')]
+    if (denied.length) { checkpoint = checkpoints.reject(checkpoint.id, denied); this.#event(task.id, 'warning', { text: `Yetki ayarı izin vermiyor: ${denied.join(', ')}` }) }
+    if (allowed.length) checkpoint = checkpoints.apply(checkpoint.id, { paths: allowed })
+    this.#event(task.id, 'change', { checkpointId: checkpoint.id, files: checkpoint.files.map(f => ({ path: f.path, action: f.action, status: f.status, added: f.added, removed: f.removed })) })
+    for (const kind of ['file.delete', 'file.modify', 'file.create'] as const) {
+      const paths = pending.filter(f => asked.includes(f.path) && action(f) === kind).map(f => f.path)
+      if (!paths.length) continue
+      const verb = { 'file.delete': 'silinecek', 'file.modify': 'değiştirilecek', 'file.create': 'oluşturulacak' }[kind]
+      this.#approval(permissions.request({ projectId: project.id, taskId: task.id, action: kind, title: `${paths.length} dosya ${verb}`, details: paths, risk: kind === 'file.delete' ? 'high' : 'normal' }))
+    }
+    if (this.#unresolved(task.id).length) return this.#waitForUser(task.id)
+    await this.#verify(run, checkpoint)
+  }
+
+  #unresolved(taskId: string) {
+    const task = this.get(taskId)
+    return this.#d.checkpoints.list(task.projectId, { taskId }).flatMap(c => c.files.filter(f => f.status === 'pending' || f.status === 'conflict').map(file => ({ checkpoint: c, file })))
+  }
+  #waitForUser(taskId: string) {
+    const conflicts = this.#unresolved(taskId).filter(u => u.file.status === 'conflict').length
+    const task = this.#set(taskId, { status: 'approval', note: conflicts ? `${conflicts} dosya görev sürerken dışarıda değişti. Hangi sürümün kalacağını seç.` : 'Onayını bekliyor' })
+    this.#d.conversations.edit(task.replyId, { content: this.#compose(task), status: 'done' })
+    if (this.#d.settings.get('notifications.approval')) this.#d.notify('Onay bekliyor', task.title, task.projectId)
+  }
+  #approval(approval: Approval) { if (approval.taskId) this.#event(approval.taskId, 'approval', { id: approval.id, title: approval.title }) }
+
+  /** Yalnız kullanıcının önceden onaylayıp "kendiliğinden çalışsın" dediği komutlar. */
+  async #verify(run: Run, checkpoint: Checkpoint) {
+    const { task, project } = run
+    const commands = project.settings.verify.filter(v => v.approved && v.auto)
+    const wantsPackage = run.task.steps.some(s => parseRequests(s.text).requests.commands.some(c => classifyCommand(c.command).action.startsWith('package')))
+    if (!commands.length || !checkpoint.files.some(f => f.status === 'applied')) return this.#complete(task.id)
+    if (wantsPackage) { this.#setOptions(task.id, { verifyLater: true }); return this.#complete(task.id) }
+    for (;;) {
+      const failed = await this.#runVerify(task.id, project, commands.map(c => c.command), run.abort.signal)
+      if (!failed) return this.#complete(task.id)
+      const note = `Doğrulama başarısız: ${failed.command}`
+      if (!this.#canFix(run)) return this.#complete(task.id, note)
+      await run.workspace!.sync(run.abort.signal)
+      await this.#fix(run, `"${failed.command}" başarısız oldu (çıkış kodu ${failed.exitCode}):\n${failed.output.slice(-6000)}`, 'Doğrulama hatası düzeltiliyor')
+      return this.#deliver(run, note)
+    }
+  }
+  async #runVerify(taskId: string, project: Project, commands: string[], signal?: AbortSignal) {
+    for (const command of commands) {
+      const { info, done } = this.#d.processes.run({ projectId: project.id, taskId, command, cwd: project.path, timeoutMs: 10 * 60_000 })
+      const stop = () => this.#d.processes.stop(info.id)
+      signal?.addEventListener('abort', stop, { once: true })
+      const result = await done
+      signal?.removeEventListener('abort', stop)
+      if (signal?.aborted) throw new ProviderError('cancelled', 'İptal edildi.')
+      this.#event(taskId, 'verify', { command, exitCode: result.exitCode, processId: info.id, ms: result.finishedAt! - result.startedAt })
+      if (result.exitCode !== 0) return result
+    }
+    return null
+  }
+
+  // ── Bitiş ───────────────────────────────────────────────────
+
+  /** Görünen yanıt: işi yapan adımın metni, ardından denetim ve test notları. */
+  #compose(task: Task) {
+    const clean = (s: TaskStep) => parseVerdict(parseRequests(parseFileBlocks(s.text).text).text).text
+    const done = task.steps.filter(s => s.text)
+    if (done.length < 2) return done[0] ? clean(done[0]) : ''
+    const main = done.findLast(s => s.kind === 'code')
+    const shown = main ? done.filter(s => s === main || (s.stage > main.stage) || (s.kind === 'review' && s.position > (done.find(x => x.kind === 'code')?.position ?? 0))) : done
+    return [...(main ? [main] : []), ...shown.filter(s => s !== main)].map((s, i) => (i === 0 && main ? clean(s) : `### ${s.agentName}\n\n${clean(s)}`)).join('\n\n')
+  }
+
+  #complete(id: string, note: string | null = null) {
+    const { conversations, memory, permissions, settings, checkpoints } = this.#d
+    const task = this.get(id)
+    if (task.status === 'succeeded') return
+    const all = task.steps.map(s => parseRequests(s.text).requests)
+    const project = this.#d.projects.get(task.projectId)
+    for (const { command, reason } of all.flatMap(r => r.commands)) {
+      const { action, risk } = classifyCommand(command)
+      if (permissions.verdict(project, action) === 'deny') this.#event(id, 'warning', { text: `Yetki ayarı izin vermiyor: ${command}` })
+      else this.#approval(permissions.request({ projectId: project.id, taskId: id, action, risk, title: reason || 'Komut çalıştırma isteği', details: [command] }))
+    }
+    const mode = settings.get('memory.suggestions')
+    if (settings.get('memory.enabled') && mode !== 'off') {
+      for (const m of all.flatMap(r => r.memories)) memory.add(project.id, { ...m, source: 'model', sourceRef: id, status: mode === 'auto' ? 'active' : 'suggested' })
+    }
+    const content = this.#compose(task)
+    const written = checkpoints.list(project.id, { taskId: id }).filter(c => c.kind === 'task')
+    const files = [...new Set(written.flatMap(c => c.files.filter(f => f.status === 'applied').map(f => f.path)))]
+    if (settings.get('memory.enabled') && settings.get('memory.summaries') && files.length) {
+      memory.add(project.id, { category: 'summary', source: 'auto', sourceRef: id, importance: 1, files, content: `${task.title}. Değişen: ${files.slice(0, 6).join(', ')}${files.length > 6 ? ` ve ${files.length - 6} dosya` : ''}. ${clip(oneLine(content), 220)}` })
+      memory.trimSummaries(project.id, 40)
+    }
+    const main = task.steps.findLast(s => s.status === 'succeeded')
+    conversations.edit(task.replyId, { content: content || 'Görev tamamlandı.', status: 'done', provider: main?.provider ?? null })
+    const next = this.#set(id, { status: 'succeeded', finished_at: Date.now(), note, error: null })
+    this.#cleanScratch(id)
+    this.#d.finished(next, written)
+    if (settings.get('notifications.finish')) this.#d.notify(note ? `Görev bitti. ${note}` : 'Görev bitti', task.title, task.projectId)
+  }
+
+  #fail(id: string, message: string) {
+    const task = this.#set(id, { status: 'failed', error: message, finished_at: Date.now(), note: null })
+    this.#event(id, 'error', { text: message })
+    this.#d.conversations.edit(task.replyId, { content: this.#compose(task), status: 'error' })
+    this.#cleanScratch(id)
+    if (this.#d.settings.get('notifications.finish')) this.#d.notify('Görev başarısız', `${task.title}: ${message}`, task.projectId)
+  }
+  #cancelled(id: string) {
+    this.#d.db.run("UPDATE task_steps SET status='cancelled' WHERE task_id=? AND status IN ('waiting','running')", id)
+    const task = this.#set(id, { status: 'cancelled', finished_at: Date.now(), note: null })
+    this.#d.conversations.edit(task.replyId, { content: this.#compose(task), status: 'cancelled' })
+    this.#cleanScratch(id)
+  }
+  #cleanScratch(id: string) { fs.rm(path.join(this.#d.emptyDir, id), { recursive: true, force: true, maxRetries: 3 }, () => {}) }
+
+  // ── Kullanıcı kararları ─────────────────────────────────────
+
+  cancel(id: string) {
+    const task = this.get(id)
+    const run = this.#running.get(id)
+    if (run) { run.abort.abort(); return }
+    if (!active.includes(task.status)) return
+    for (const { checkpoint } of this.#unresolved(id)) this.#d.checkpoints.reject(checkpoint.id)
+    for (const a of this.#d.permissions.pending({ taskId: id })) this.#d.permissions.settle(a.id, 'expired')
+    this.#cancelled(id)
+    this.#d.workspaces.release(id)
+    this.#schedule()
+  }
+
+  /** Çalışan araç dondurulamaz; duraklatma sıradaki adımdan önce olur. */
+  pause(id: string) {
+    const run = this.#running.get(id)
+    if (run) { run.pause = true; this.#set(id, { note: 'Bu adım bitince duraklayacak' }) }
+    else if (this.get(id).status === 'queued') this.#set(id, { status: 'paused', note: null })
+  }
+  resume(id: string) {
+    const run = this.#running.get(id)
+    if (run) { run.pause = false; this.#set(id, { note: null }); return }
+    const { status } = this.get(id)
+    if (!['paused', 'quota', 'recovery'].includes(status)) throw new Error('Bu görev sürdürülemez.')
+    this.#set(id, { status: 'queued', note: null })
+    this.#schedule()
+  }
+
+  retry(id: string) {
+    const task = this.get(id)
+    if (!['failed', 'cancelled'].includes(task.status)) throw new Error('Yalnızca başarısız veya iptal edilmiş görev yeniden denenir.')
+    // Yazma adımının çıktısı kopyayla birlikte silindi; oradan başlanır. Plan gibi adımlar korunur.
+    const from = task.steps.find(s => s.status !== 'succeeded' || ['code', 'test', 'doc'].includes(s.kind))?.position ?? 0
+    this.#d.db.tx(() => {
+      this.#d.db.run('DELETE FROM task_steps WHERE task_id=? AND position>=?', id, task.route.steps.length)
+      this.#d.db.run("UPDATE task_steps SET status='waiting', text='', error=NULL, started_at=NULL, finished_at=NULL, usage=NULL WHERE task_id=? AND position>=?", id, from)
+    })
+    this.#setOptions(id, { kept: false, rounds: 0 })
+    this.#d.conversations.edit(task.replyId, { status: 'streaming', content: '' })
+    this.#set(id, { status: 'queued', attempt: task.attempt + 1, error: null, note: null, started_at: null, finished_at: null })
+    this.#schedule()
+  }
+
+  update(id: string, patch: { priority?: number; before?: string | null }) {
+    const row: Record<string, number> = {}
+    if (patch.priority !== undefined) row.priority = patch.priority
+    if (patch.before !== undefined) {
+      const target = patch.before ? this.get(patch.before) : null
+      const queue = this.#d.db.all<{ id: string; position: number }>("SELECT id,position FROM tasks WHERE status='queued' AND id<>? ORDER BY priority DESC, position", id)
+      const at = target ? queue.findIndex(q => q.id === target.id) : -1
+      row.position = !target || at < 0 ? (queue.at(-1)?.position ?? 0) + 1 : at === 0 ? target.position - 1 : (queue[at - 1]!.position + target.position) / 2
+      if (target) row.priority = target.priority
+    }
+    this.#set(id, row)
+    this.#schedule()
+  }
+
+  /** Dosya kararı verildikçe çağrılır; bekleyen kalmayınca görev tamamlanır. */
+  async checkpointSettled(checkpointId: string) {
+    const { taskId } = this.#d.checkpoints.get(checkpointId)
+    if (!taskId || this.get(taskId).status !== 'approval') return
+    for (const a of this.#d.permissions.pending({ taskId })) {
+      const open = this.#unresolved(taskId).map(u => u.file.path)
+      if (a.action.startsWith('file.') && !a.details.some(p => open.includes(p))) this.#d.permissions.settle(a.id, 'expired')
+    }
+    if (this.#unresolved(taskId).length) { this.#waitForUser(taskId); return }
+    const task = this.get(taskId)
+    const project = this.#d.projects.get(task.projectId)
+    const commands = project.settings.verify.filter(v => v.approved && v.auto).map(v => v.command)
+    const applied = this.#d.checkpoints.list(project.id, { taskId }).some(c => c.files.some(f => f.status === 'applied'))
+    this.#set(taskId, { status: 'running', note: null })
+    const failed = applied && commands.length ? await this.#runVerify(taskId, project, commands) : null
+    this.#complete(taskId, failed ? `Doğrulama başarısız: ${failed.command}` : null)
+    this.#d.workspaces.release(taskId)
+  }
+
+  async decide(approvalId: string, approved: boolean) {
+    const { permissions, checkpoints, projects, processes } = this.#d
+    const approval = permissions.settle(approvalId, approved ? 'approved' : 'rejected')
+    const project = projects.get(approval.projectId)
+    if (approval.action.startsWith('file.') && approval.taskId) {
+      for (const checkpoint of checkpoints.list(project.id, { taskId: approval.taskId })) {
+        if (!checkpoint.files.some(f => f.status === 'pending' && approval.details.includes(f.path))) continue
+        if (approved) checkpoints.apply(checkpoint.id, { paths: approval.details })
+        else checkpoints.reject(checkpoint.id, approval.details)
+        await this.checkpointSettled(checkpoint.id)
+      }
+    } else if (['command.run', 'package.install', 'package.remove'].includes(approval.action)) {
+      const command = approval.details[0]!
+      const { taskId } = approval
+      if (taskId) this.#event(taskId, 'command', { command, status: approved ? 'started' : 'rejected' })
+      if (!approved) return approval
+      const { info, done } = processes.run({ projectId: project.id, taskId, command, cwd: project.path })
+      void done.then(async result => {
+        if (!taskId) return
+        this.#event(taskId, 'command', { command, status: result.exitCode === 0 ? 'done' : 'failed', exitCode: result.exitCode, processId: info.id })
+        const waiting = permissions.pending({ taskId }).length
+        if (result.exitCode === 0 && !waiting && this.#options(taskId).verifyLater) {
+          this.#setOptions(taskId, { verifyLater: false })
+          const failed = await this.#runVerify(taskId, project, project.settings.verify.filter(v => v.approved && v.auto).map(v => v.command))
+          if (failed) this.#set(taskId, { note: `Doğrulama başarısız: ${failed.command}` })
+        }
+      }).catch(error => this.#d.bus.emit({ type: 'toast', kind: 'error', text: (error as Error).message }))
+    }
+    return approval
+  }
+
+  activeTasks(projectId?: string) { return this.list(projectId ?? null, 500).filter(t => active.includes(t.status)) }
+  runningCount() { return this.#running.size }
+
+  async stop() {
+    this.#stopping = true
+    clearInterval(this.#timer)
+    for (const run of this.#running.values()) run.abort.abort()
+    const until = Date.now() + 5000
+    while (this.#running.size && Date.now() < until) await new Promise(r => setTimeout(r, 30))
+  }
+}

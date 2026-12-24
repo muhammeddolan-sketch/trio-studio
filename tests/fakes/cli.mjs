@@ -1,0 +1,96 @@
+// Üç aracın çıktı biçimini taklit eder. Davranışı istek metnindeki [komut:…] işaretleri belirler.
+// Kullanım: node cli.mjs <durum.json> <claude|codex|antigravity> …araç argümanları
+import fs from 'node:fs'
+import path from 'node:path'
+
+const [stateFile, provider, ...args] = process.argv.slice(2)
+const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+const out = x => process.stdout.write(JSON.stringify(x) + '\n')
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const log = x => fs.appendFileSync(stateFile + '.log', JSON.stringify({ provider, at: Date.now(), ...x }) + '\n')
+const quota = { h: 80, w: 90, ...state.quota?.[provider] }
+const future = Math.floor(Date.now() / 1000) + 7200
+
+async function stdin() {
+  let text = ''
+  for await (const chunk of process.stdin) text += chunk
+  return text
+}
+
+if (args[0] === '--version') { console.log(`9.9.9 (${provider})`); process.exit(0) }
+if (args[0] === 'models') { console.log('gemini-sahte\tGemini Sahte\nclaude-sahte\tClaude Sahte'); process.exit(0) }
+if (args[0] === 'usage') {
+  const group = (name, h, w) => ({ name, buckets: [{ window: 'weekly', remaining_fraction: w / 100, reset_time: new Date(future * 1000).toISOString() }, { window: '5h', remaining_fraction: h / 100, reset_time: new Date(future * 1000).toISOString() }] })
+  out({ command: { data: { groups: [group('Gemini Models', quota.h, quota.w), group('Claude and GPT models', 100, 100)] } } })
+  process.exit(0)
+}
+if (args[1] === '/usage') {
+  const d = new Date(future * 1000)
+  console.log(`Current session: ${100 - quota.h}% used · resets ${d.getHours() % 12 || 12}${d.getHours() < 12 ? 'am' : 'pm'}\nCurrent week (all models): ${100 - quota.w}% used`)
+  process.exit(0)
+}
+if (args[0] === 'app-server') {
+  process.stdin.on('data', chunk => {
+    for (const line of String(chunk).split('\n').filter(Boolean)) {
+      const x = JSON.parse(line)
+      if (x.method === 'initialize') out({ id: x.id, result: {} })
+      if (x.method === 'account/rateLimits/read') out({ id: x.id, result: { rateLimits: { primary: { usedPercent: 100 - quota.h, windowDurationMins: 300, resetsAt: future }, secondary: { usedPercent: 100 - quota.w, windowDurationMins: 10080, resetsAt: future } } } })
+      if (x.method === 'model/list') out({ id: x.id, result: { data: [{ id: 'gpt-sahte', displayName: 'GPT Sahte' }] } })
+    }
+  })
+  process.stdin.on('end', () => process.exit(0))
+} else {
+  let prompt = await stdin()
+  if (provider === 'antigravity') prompt = JSON.parse(prompt).message.content
+  const request = prompt.split('\n## İstek\n').at(-1)
+  const role = prompt.match(/## Rolün: (.+)/)?.[1]
+  const mark = name => [...request.matchAll(new RegExp(`\\[${name}:([^\\]]*)\\]`, 'g'))].map(m => m[1])
+  const review = prompt.includes('TRIO-SONUÇ')
+  const fixing = prompt.includes('## Giderilecek sorun')
+  const canWrite = provider === 'claude' ? args.includes('acceptEdits') : provider === 'codex' ? args.includes('workspace-write') : prompt.includes('@@trio degistir yol')
+  const say = [`${role} yanıtı${fixing ? ' (düzeltme)' : ''}`]
+  log({ role, args, keys: Object.keys(process.env).filter(k => /^(ANTHROPIC_|TRIO_|ELECTRON_)/.test(k)), cwd: process.cwd(), canWrite, fixing, prompt })
+
+  if (provider === 'claude') out({ type: 'system', subtype: 'init', model: 'claude-sahte' })
+  if (provider === 'codex') out({ type: 'thread.started' })
+  if (provider === 'antigravity') out({ event: 'init', init: { model: 'gemini-sahte' } })
+
+  const edit = (rel, content) => {
+    if (provider === 'antigravity') { say.push(`@@trio dosya ${rel}\n${content}\n@@trio son`); return }
+    const file = path.resolve(rel)
+    const exists = fs.existsSync(file)
+    if (provider === 'claude') out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: rel, name: exists ? 'Edit' : 'Write', input: { file_path: file } }] } })
+    else out({ type: 'item.started', item: { id: rel, type: 'file_change', status: 'in_progress', changes: [{ path: file, kind: exists ? 'update' : 'add' }] } })
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, content)
+    if (provider === 'claude') out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: rel, is_error: false }] } })
+    else out({ type: 'item.completed', item: { id: rel, type: 'file_change', status: 'completed', changes: [{ path: file, kind: exists ? 'update' : 'add' }] } })
+  }
+  // [kal]: düzeltme turunda hiçbir şeyi değiştirmez.
+  if (canWrite && !(fixing && request.includes('[kal]'))) {
+    for (const m of mark('yaz')) { const [rel, ...rest] = m.split('='); edit(rel, rest.join('=').replaceAll('\\n', '\n') + (fixing ? ' düzeltildi' : '')) }
+    for (const rel of mark('sil')) provider === 'antigravity' ? say.push(`@@trio sil ${rel}`) : fs.rmSync(rel)
+  }
+  const fail = mark('hata').map(m => m.split(':')).find(([p]) => p === provider)?.[1]
+  say.push(...mark('metin'))
+  if (provider === 'claude') { out({ type: 'stream_event', event: { delta: { type: 'text_delta', text: 'Yarım ' } } }) }
+  for (const ms of mark('bekle')) await sleep(Number(ms))
+  for (const c of mark('istek')) say.push('```trio-istek\n' + JSON.stringify({ komut: c, neden: 'Gerekli' }) + '\n```')
+  for (const c of mark('hafiza')) say.push('```trio-hafiza\n' + JSON.stringify({ tur: 'karar', metin: c }) + '\n```')
+  if (review) say.push(request.includes('[duzelt]') ? 'Hata var\nTRIO-SONUÇ: DÜZELT' : 'TRIO-SONUÇ: ONAY')
+  const text = say.join('\n\n')
+  const messages = { quota: "You've hit your usage limit", auth: 'Not logged in', network: 'fetch failed ENOTFOUND', unknown: 'beklenmeyen' }
+
+  if (provider === 'claude') {
+    if (!fail) out({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
+    out({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour: { utilization: 1 - quota.h / 100, resetsAt: future }, seven_day: { utilization: 1 - quota.w / 100, resetsAt: future } } } })
+    out({ type: 'result', subtype: 'success', is_error: !!fail, result: fail ? messages[fail] : text, usage: { input_tokens: 10, output_tokens: 5 } })
+  } else if (provider === 'codex') {
+    if (fail) out({ type: 'turn.failed', error: { message: messages[fail] } })
+    else { out({ type: 'item.completed', item: { id: 'm', type: 'agent_message', text, phase: 'final_answer' } }); out({ type: 'turn.completed', usage: { input_tokens: 10, cached_input_tokens: 4, output_tokens: 5 } }) }
+  } else {
+    if (!fail) out({ step_update: { step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: text } })
+    out({ result: fail ? { status: 'ERROR', error: messages[fail] } : { status: 'SUCCESS', response: text, usage: { input_tokens: 10, output_tokens: 5 } } })
+  }
+  process.exit(fail ? 1 : 0)
+}

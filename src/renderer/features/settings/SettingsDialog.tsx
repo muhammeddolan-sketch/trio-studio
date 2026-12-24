@@ -1,0 +1,131 @@
+import { useEffect, useState, type KeyboardEvent } from 'react'
+import { providerIds, type Settings } from '../../../shared/constants/settings.ts'
+import type { ProviderId } from '../../../shared/types/domain.ts'
+import { Icon, ProviderMark } from '../../components/icons.tsx'
+import { attempt, Button, confirm, Dialog, IconButton, Input, Loading, Select, Switch, toast } from '../../components/ui.tsx'
+import { useQuery } from '../../hooks/use.ts'
+import { call } from '../../lib/api.ts'
+import { bytes, dateTime } from '../../lib/format.ts'
+import { comboFor, comboOf, shortcutDefs, shortcutIds, type ShortcutId } from '../../lib/shortcuts.ts'
+import { app, saveSetting, show, type SettingsPage } from '../../stores/app.ts'
+import { AgentsPage, TeamsPage } from './Agents.tsx'
+import { settingsPages, type Field } from './pages.ts'
+
+export function SettingsDialog({ page }: { page: SettingsPage }) {
+  const def = settingsPages[page]
+  const reset = async () => { if (await confirm({ title: `${def.label} ayarları sıfırlansın mı?`, action: 'Sıfırla' })) await attempt(() => call('settings.reset', { prefix: def.prefix! }), 'Varsayılan ayarlara dönüldü') }
+  return <Dialog title="Ayarlar" size="large" onClose={() => show(null)}>
+    <div className="settings">
+      <nav aria-label="Ayar bölümleri">{(Object.entries(settingsPages) as [SettingsPage, typeof def][]).map(([id, p]) => <button key={id} type="button" aria-current={id === page || undefined} ref={el => { if (id === page) el?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }} onClick={() => show({ kind: 'settings', page: id })}><Icon name={p.icon} /><span>{p.label}</span></button>)}</nav>
+      <section key={page} className="scroll">
+        <header><h3>{def.label}</h3>{def.prefix && <Button small look="ghost" onClick={reset}>Varsayılana dön</Button>}</header>
+        {def.intro && <p className="faint">{def.intro}</p>}
+        {def.fields?.map(f => <FieldRow key={f.key} field={f} />)}
+        {page === 'providers' && <ProvidersPage />}
+        {page === 'agents' && <AgentsPage />}
+        {page === 'teams' && <TeamsPage />}
+        {page === 'shortcuts' && <ShortcutsPage />}
+        {page === 'storage' && <StoragePage />}
+        {page === 'about' && <AboutPage />}
+        {page === 'appearance' && <div className="setting"><span>Panel yerleşimi</span><Button small onClick={() => saveSetting('appearance.layout', { left: 264, right: 288, bottom: 240, leftOpen: true, rightOpen: true, bottomOpen: false })}>Yerleşimi sıfırla</Button></div>}
+      </section>
+    </div>
+  </Dialog>
+}
+
+function FieldRow({ field: f }: { field: Field }) {
+  const value = app.use(s => s.settings[f.key])
+  const save = (next: unknown) => saveSetting(f.key, next as Settings[typeof f.key])
+  return <div className="setting"><span>{f.label}{f.hint && <small>{f.hint}</small>}</span>
+    {f.type === 'switch' ? <Switch label={f.label} checked={value as boolean} onChange={save} />
+      : f.type === 'choice' ? <Select label={f.label} value={value as string | number} options={f.options.map(([value, label, hint]) => ({ value, label, hint }))} onChange={save} />
+        : <NumberField label={f.label} value={value as number} min={f.min} max={f.max} unit={f.unit} onSave={save} />}</div>
+}
+function NumberField({ label, value, min, max, unit, onSave }: { label: string; value: number; min: number; max: number; unit?: string; onSave: (value: number) => void }) {
+  const [text, setText] = useState(String(value))
+  useEffect(() => setText(String(value)), [value])
+  const commit = () => {
+    const next = Math.round(Number(text))
+    if (!text.trim() || !Number.isFinite(next)) { setText(String(value)); return }
+    const fit = Math.max(min, Math.min(max, next))
+    if (fit !== next) toast(`${label}: ${min} ile ${max} arasında olmalı`)
+    setText(String(fit))
+    if (fit !== value) onSave(fit)
+  }
+  return <span className="number"><Input inputMode="numeric" aria-label={label} value={text} onChange={e => setText(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === 'Enter') commit() }} />{unit && <small>{unit}</small>}</span>
+}
+
+function ProvidersPage() {
+  const providers = app.use(s => s.providers)
+  const settings = app.use(s => s.settings)
+  const [busy, setBusy] = useState(false)
+  const scan = async () => { setBusy(true); await attempt(async () => { await call('providers.discover') }); setBusy(false) }
+  return <>
+    <p className="faint">Trio, bilgisayarında kurulu resmi araçları ve onların açık oturumunu kullanır. Oturum bilgisi okunmaz.</p>
+    {providerIds.map(id => { const p = providers.find(x => x.id === id); return p && <section key={id} className="provider">
+      <header><ProviderMark id={id} /><b>{p.name}</b><small className="grow">{p.installed ? p.version ?? 'kurulu' : 'kurulu değil'}</small><Switch label={`${p.name} kullanılsın`} checked={settings[`providers.${id}.enabled`]} onChange={v => saveSetting(`providers.${id}.enabled`, v)} /></header>
+      <ModelRow id={id} kind="model" label="Varsayılan model" /><ModelRow id={id} kind="economy" label="Ekonomik model" /><PathRow id={id} found={p.path} />
+    </section> })}
+    <FieldRow field={{ key: 'providers.apiKeys', label: 'Ortamdaki API anahtarlarını kullan', hint: 'Kapalıyken istek açık oturumundan yürür. Açarsan kullanım API hesabına yazılabilir', type: 'switch' }} />
+    <Button icon="refresh" busy={busy} onClick={scan}>Araçları yeniden tara</Button>
+  </>
+}
+function ModelRow({ id, kind, label }: { id: ProviderId; kind: 'model' | 'economy'; label: string }) {
+  const models = app.use(s => s.providers).find(p => p.id === id)?.models ?? []
+  const value = app.use(s => s.settings[`providers.${id}.${kind}`])
+  const known = !value || models.some(m => m.id === value)
+  return <div className="setting"><span>{label}</span><Select label={label} value={value} disabled={!models.length && !value} onChange={v => saveSetting(`providers.${id}.${kind}`, v)}
+    options={[{ value: null as string | null, label: kind === 'model' ? 'Aracın kendi ayarı' : 'Yok' }, ...(known ? [] : [{ value, label: value! }]), ...models.map(m => ({ value: m.id, label: m.name, hint: m.group }))]} /></div>
+}
+function PathRow({ id, found }: { id: ProviderId; found: string | null }) {
+  const saved = app.use(s => s.settings[`providers.${id}.path`])
+  const [text, setText] = useState(saved ?? '')
+  const commit = async () => { if ((text.trim() || null) === saved) return; await saveSetting(`providers.${id}.path`, text.trim() || null); await attempt(async () => { await call('providers.discover') }) }
+  return <div className="setting"><span>Program yolu</span><Input className="path-input" value={text} placeholder={found ?? 'Kendiliğinden bulunur'} aria-label="Program yolu" onChange={e => setText(e.target.value)} onBlur={commit} /></div>
+}
+
+function ShortcutsPage() {
+  const custom = app.use(s => s.settings.shortcuts)
+  const [recording, setRecording] = useState<ShortcutId | null>(null)
+  const record = (e: KeyboardEvent, id: ShortcutId) => {
+    if (recording !== id || e.key === 'Tab') return
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.key === 'Escape') { setRecording(null); return }
+    const combo = comboOf(e.nativeEvent)
+    if (!combo) return
+    if (!e.ctrlKey && !e.altKey && !/^F\d+$/.test(e.key)) { toast('Kısayol Ctrl veya Alt içermeli'); return }
+    const used = shortcutIds.find(x => x !== id && comboFor(x, custom) === combo)
+    if (used) { toast(`${combo} zaten "${shortcutDefs[used][0]}" için kullanılıyor`, 'error'); return }
+    const { [id]: _, ...rest } = custom
+    void saveSetting('shortcuts', combo === shortcutDefs[id][1] ? rest : { ...rest, [id]: combo })
+    setRecording(null)
+  }
+  return <>{shortcutIds.map(id => <div key={id} className="setting"><span>{shortcutDefs[id][0]}</span>
+    <button type="button" className="combo" aria-label={`${shortcutDefs[id][0]}: ${comboFor(id, custom)}, değiştir`} onClick={() => setRecording(id)} onBlur={() => setRecording(null)} onKeyDown={e => record(e, id)}>{recording === id ? 'Tuşlara bas' : <kbd>{comboFor(id, custom)}</kbd>}</button></div>)}
+    <div className="setting"><span>Mesaj gönder</span><kbd>Enter</kbd></div><div className="setting"><span>Yeni satır</span><kbd>Shift+Enter</kbd></div></>
+}
+
+function StoragePage() {
+  const [info, refresh] = useQuery(() => call('storage.info'), [])
+  const days = app.use(s => s.settings['storage.checkpointDays'])
+  const [busy, setBusy] = useState(false)
+  if (!info) return <Loading />
+  const backup = async () => { setBusy(true); await attempt(async () => { await call('storage.backup') }, 'Yedek alındı'); setBusy(false); refresh() }
+  const clean = async () => { if (await confirm({ title: `${days} günden eski geri dönüş noktaları silinsin mi?`, text: 'Silinen noktalara geri dönülemez. Proje dosyalarına dokunulmaz.', action: 'Sil', danger: true })) { await attempt(async () => { await call('checkpoints.cleanup', { days }) }, 'Temizlendi'); refresh() } }
+  const restore = async (name: string, at: number) => { if (await confirm({ title: 'Bu yedeğe dönülsün mü?', text: `${dateTime(at)} sonrasındaki sohbet, hafıza ve ayarlar gider. Şu anki veritabanı kenarda saklanır. Trio yeniden başlar.`, action: 'Yedeğe dön', danger: true })) await attempt(() => call('storage.restore', { name })) }
+  return <>
+    <div className="setting"><span>Veritabanı<small>{info.dir}</small></span><small>{bytes(info.database)}</small><IconButton icon="open" label="Veri klasörünü aç" onClick={() => attempt(() => call('storage.open'))} /></div>
+    <div className="setting"><span>Geri dönüş noktaları<small>{info.checkpoints.checkpoints} nokta · {bytes(info.checkpoints.bytes)}</small></span><Button small onClick={clean}>Eskileri temizle</Button></div>
+    <div className="setting"><span>Yedekler</span><Button small busy={busy} onClick={backup}>Şimdi yedekle</Button></div>
+    {info.backups.map(b => <div key={b.name} className="setting sub"><span>{dateTime(b.at)}</span><small>{bytes(b.size)}</small><Button small look="ghost" onClick={() => restore(b.name, b.at)}>Geri yükle</Button></div>)}
+    {!info.backups.length && <p className="faint">Henüz yedek yok</p>}
+  </>
+}
+
+function AboutPage() {
+  const [info] = useQuery(() => call('app.info'), [])
+  const [stats] = useQuery(() => call('app.stats'), [])
+  if (!info || !stats) return <Loading />
+  return <>{([['Sürüm', info.version + (info.packaged ? '' : ' (geliştirme)')], ['Electron', info.electron], ['Node', info.node], ['Bu hafta tamamlanan görev', stats.week], ['Toplam tamamlanan görev', stats.tasks]] as const).map(([k, v]) => <div key={k} className="setting"><span>{k}</span><b>{v}</b></div>)}</>
+}

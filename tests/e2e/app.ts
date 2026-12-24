@@ -1,0 +1,79 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { _electron, type ElectronApplication, type Page } from 'playwright-core'
+
+const root = path.resolve(import.meta.dirname, '../..')
+/** Paketlenmiş uygulamayı sınamak için exe yolu; boşsa dist/ açılır. */
+const exe = process.env.TRIO_EXE
+
+export interface TestApp { app: ElectronApplication; page: Page; dir: string; project: string; errors: string[]; open: () => Promise<void>; restart: () => Promise<void>; close: () => Promise<void> }
+
+/** Uygulamayı geçici veri klasörü, geçici proje ve sahte araçlarla açar. Araç yanıtları benzetilmiştir. */
+export async function openApp(files: Record<string, string> = {}, live = false): Promise<TestApp> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'trio-e2e-'))
+  const project = path.join(dir, 'Deneme Projesi')
+  const write = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(project, rel)), { recursive: true }); fs.writeFileSync(path.join(project, rel), text) }
+  fs.mkdirSync(project)
+  for (const [rel, text] of Object.entries({
+    'README.md': '# Deneme\n', 'index.html': '<button class="giris">Giriş</button>\n', '.env': 'GIZLI=1\n',
+    'src/Giris.tsx': 'export function Giris() {\n  return <button className="giris">Giriş yap</button>\n}\n', 'src/giris.css': '.giris { color: red }\n', ...files
+  })) write(rel, text)
+  const state = path.join(dir, 'durum.json')
+  fs.writeFileSync(state, '{}')
+
+  const errors: string[] = []
+  const launch = async () => {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && k !== 'ELECTRON_RUN_AS_NODE')) as Record<string, string>
+    const app = await _electron.launch({ ...(exe ? { executablePath: exe } : { args: [root] }), cwd: root, env: { ...env, TRIO_USER_DATA: path.join(dir, 'veri'), ...(live ? {} : { TRIO_TEST_CLI: JSON.stringify({ file: 'node', prefix: [path.join(root, 'tests/fakes/cli.mjs'), state] }) }) } })
+    await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }) }, test.project)
+    // İlk açılışta v0.2 ayarlarını okuyan gizli pencere de vardır.
+    const isMain = (p: Page) => p.url().startsWith('app://')
+    let page = app.windows().find(isMain)
+    while (!page) { const next = await app.waitForEvent('window', { timeout: 15_000 }); await next.waitForURL(/^(app|file):/).catch(() => {}); page = [next, ...app.windows()].find(isMain) }
+    page.setDefaultTimeout(10_000)
+    page.on('pageerror', e => errors.push(e.message))
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
+    return { app, page }
+  }
+  const test = {
+    dir, project, errors,
+    async open() { Object.assign(test, await launch()) },
+    async restart() { await test.app.close(); await test.open() },
+    async close() {
+      await test.app.close()
+      // rmSync'in kendi yinelemesi her alt klasörde katlanır; süre burada sınırlanır. Kilit kalırsa test düşer.
+      for (const until = Date.now() + 5000; ;) try { fs.rmSync(dir, { recursive: true, force: true }); return } catch (error) {
+        if (Date.now() > until) throw error
+        await new Promise(r => setTimeout(r, 100))
+      }
+    }
+  } as TestApp
+  await test.open()
+  return test
+}
+
+export async function openProject({ page }: TestApp) {
+  await page.getByRole('button', { name: 'Klasör aç' }).click()
+  await page.getByLabel('Mesaj', { exact: true }).waitFor()
+}
+/** Koşul sağlanana kadar bekler; sağlanmazsa test düşer. */
+export async function until(ready: () => unknown, ms = 10_000) {
+  for (const end = Date.now() + ms; !await ready();) {
+    if (Date.now() > end) throw new Error(`Beklenen durum oluşmadı: ${ready}`)
+    await new Promise(r => setTimeout(r, 50))
+  }
+}
+/** Sahte araçlara giden çağrılar: hangi araca, hangi bağlamla gidildi. */
+export function calls({ dir }: TestApp) {
+  const file = path.join(dir, 'durum.json.log')
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map(l => JSON.parse(l) as { provider: string; role: string; args: string[]; prompt: string }) : []
+}
+export async function ask({ page }: TestApp, text: string) {
+  await page.getByLabel('Mesaj', { exact: true }).fill(text)
+  await page.keyboard.press('Enter')
+}
+export async function resize({ app, page }: TestApp, width: number, height: number, scale = 1) {
+  await app.evaluate(({ BrowserWindow }, [w, h, z]) => { const win = BrowserWindow.getAllWindows()[0]!; win.webContents.setZoomFactor(z!); win.setContentSize(w!, h!) }, [width, height, scale])
+  await page.waitForTimeout(250)
+}

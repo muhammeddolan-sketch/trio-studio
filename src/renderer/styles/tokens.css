@@ -1,0 +1,39 @@
+:root {
+  color-scheme: dark;
+  --bg: #141618; --panel: #191c1f; --raised: #22262a; --control: #282c30; --hover: #33383d; --deep: #101214;
+  --ink: #f3f3ed; --dim: #aeb5bd; --faint: #8b939b; --line: #ffffff12;
+  --peach: #ffa77e; --lime: #cff78c; --sky: #97c8ff; --amber: #f2cd6d; --violet: #c5b0ff; --rose: #ff9eb5; --teal: #7fdcc8; --slate: #aebac6;
+  --soft: #cff78c17; --warn-soft: #ffa77e17; --add: #cff78c14; --del: #ffa77e14; --dark: #121514;
+  --font: 'Segoe UI Variable Text', 'Segoe UI', sans-serif; --mono: 'Cascadia Mono', Consolas, monospace;
+  --r1: 6px; --r2: 9px; --r3: 14px;
+  --fast: 120ms; --mid: 180ms; --ease: cubic-bezier(.2, .8, .2, 1);
+  --shadow: 0 12px 36px #0008, 0 2px 6px #0005;
+  --bar: 40px;
+}
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #454b51 transparent }
+html, body, #root { height: 100%; margin: 0 }
+body { background: var(--bg); color: var(--ink); font: 13px/1.5 var(--font); overflow: hidden; user-select: none; -webkit-font-smoothing: antialiased }
+button, input, textarea { font: inherit; color: inherit; margin: 0 }
+button { background: none; border: 0; padding: 0; text-align: left; cursor: pointer }
+button:disabled { cursor: default }
+h1, h2, h3, h4, p, ul, ol, pre { margin: 0; padding: 0; font-weight: 400 }
+ul, ol { list-style: none }
+b { font-weight: 600 }
+small { font-size: 12px; color: var(--faint) }
+hr { border: 0; border-top: 1px solid var(--line); margin: 5px 8px }
+code, pre, kbd { font-family: var(--mono); font-size: 12px }
+img { max-width: 100% }
+:focus { outline: none }
+:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px }
+::selection { background: #cff78c40 }
+.icon { flex: none; display: block }
+.grow { flex: 1; min-width: 0 }
+.scroll { overflow: auto; min-height: 0 }
+.faint { color: var(--faint) }
+.pad { padding: 10px }
+.error-text { color: var(--peach); overflow-wrap: anywhere }
+.md, .bubble, .diff, .source, .output, .memory p, .notice, .error-text, .command code { user-select: text }
+html[data-motion=off] *, html[data-motion=off] *::before, html[data-motion=off] *::after { transition: none !important; animation: none !important }
+@keyframes in { from { opacity: 0; transform: translateY(5px) } }
+@keyframes pop { from { opacity: 0; transform: scale(.98) } }
+@keyframes spin { to { transform: rotate(1turn) } }
