@@ -183,6 +183,15 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
     assert.ok(!s.reply(task).content.includes('@@trio'))
   })
 
+  it('Antigravity proje kopyasında açılmaz: klasördeki kanca ve MCP ayarı çalışmaz', async () => {
+    const s = await studio({ ...base, '.agents/hooks.json': '{}', '.agents/mcp_config.json': '{}' })
+    const task = await s.wait(s.send('sunucu dosyasını düzelt [yaz:src/login.js=yeni]', { provider: 'antigravity' }).id)
+    assert.equal(task.status, 'succeeded', task.error ?? '')
+    const [call] = s.calls()
+    assert.ok(call.cwd.startsWith(path.join(s.dir, 'bos')), 'boş klasörde çalışır')
+    assert.equal(readText(s.root, 'src/login.js'), 'yeni\n')
+  })
+
   it('onaylı doğrulama başarısızsa bir kez düzeltir, yine olmazsa söyler', async () => {
     const s = await studio(base)
     s.projects.update(s.project.id, { settings: { verify: [{ id: 'v', command: `node -e "process.exit(require('fs').readFileSync('src/login.js','utf8').includes('düzeltildi')?0:1)"`, approved: true, auto: true }] } })

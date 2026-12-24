@@ -474,7 +474,8 @@ export class Engine {
       try {
         this.#setStep(task.id, step.id, { status: 'running', provider, model: choice.model, started_at: Date.now(), text: '', error: null })
         const prompt = await this.#prompt(run, step, provider, access, problem)
-        const cwd = run.workspace?.dir ?? this.#scratch(task.id)
+        // Kendi dosya aracı olmayan asistan kopyada açılmaz: agy, açıldığı klasördeki kancaları ve MCP sunucularını sormadan çalıştırıyor.
+        const cwd = run.workspace && providers.hasFiles(provider) ? run.workspace.dir : this.#scratch(task.id)
         const result = await providers.run(provider, {
           prompt: prompt.text, cwd, access, model: choice.model, images: prompt.images, signal: abort.signal, timeoutMs: settings.get('tasks.timeoutMinutes') * 60_000
         }, live.emit)
