@@ -45,7 +45,7 @@
 - [x] "Çöz" fiilinin ve "sorun" sözcüğünün yönlendirmesi
 - [x] Tam ve kısıtlı izin, görevi yeniden çalıştırma, doğrulama önerisi, Obsidian'a onaylı sonuç (benzetilmiş araçlarla)
 - [x] Kurulum dosyası
-- [ ] GitHub sürümü
+- [x] GitHub sürümü
 
 ## 0.7.4
 - [x] Açıkken de güncelleme denetimi ve üst çubukta Güncelle düğmesi
