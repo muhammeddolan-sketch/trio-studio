@@ -14,10 +14,11 @@ import { VaultNotes } from './VaultNotes.tsx'
 export function RightPanel() {
   const tab = app.use(s => s.rightTab)
   const tasks = app.use(s => s.tasks)
+  const projectId = app.use(s => s.projectId)
   const waiting = tasks.filter(t => activeStatuses.includes(t.status)).length
   return <>
     <Tabs label="Sağ panel" value={tab} onChange={rightTab => app.set({ rightTab })} tabs={[{ id: 'team', label: 'Ekip' }, { id: 'tasks', label: 'Görevler', badge: waiting }, { id: 'memory', label: 'Hafıza' }]} />
-    {tab === 'team' ? <TeamPanel /> : tab === 'tasks' ? <TaskPanel /> : <MemoryPanel />}
+    {tab === 'team' ? <TeamPanel /> : tab === 'tasks' ? <TaskPanel /> : <MemoryPanel key={projectId} />}
   </>
 }
 

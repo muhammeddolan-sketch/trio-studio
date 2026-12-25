@@ -1,6 +1,6 @@
 import type { editor } from 'monaco-editor/editor.js'
 import type { FileContent } from '../../shared/types/domain.ts'
-import { attempt, choose } from '../components/ui.tsx'
+import { attempt, choose, toast } from '../components/ui.tsx'
 import { call } from '../lib/api.ts'
 import { baseName, isImage } from '../lib/format.ts'
 import { app } from './app.ts'
@@ -82,7 +82,8 @@ const inOrder = <T,>(run: () => Promise<T>) => { const next = queue.then(run); q
 
 async function write(path: string) {
   const entry = get().open[path]
-  if (!entry?.model || !entry.file || entry.outside === 'gone') return false
+  if (!entry?.model || !entry.file) return false
+  if (entry.outside === 'gone') { toast('Diskte böyle bir dosya yok. Önce "Yeniden oluştur"u seç.', 'error'); return false }
   if (!entry.dirty) return true
   const { model, file } = entry
   const version = model.getAlternativeVersionId()
@@ -129,7 +130,7 @@ export const keepMine = (path: string) => inOrder(async () => {
     const made = await attempt(async () => { await call('files.create', { projectId, path, dir: false }); return call('files.read', { projectId, path }) })
     if (!made) return
     patch(path, { file: made, outside: null, dirty: true })
-  } else if (outside) patch(path, { file: { ...file!, hash: outside.hash }, outside: null })
+  } else if (outside) patch(path, { file: { ...file!, hash: outside.hash }, outside: null, dirty: true })
   await write(path)
 })
 export function filesChanged(dirs: string[]) {

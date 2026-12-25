@@ -45,6 +45,19 @@ test('"Giriş ekranındaki butonu düzelt" sayfa, bileşen ve CSS dosyasını bu
   store.close()
 })
 
+test('seçilen sayfanın stil dosyası istekte hiç geçmese de gelir', async () => {
+  const dir = tempDir()
+  writeFiles(path.join(dir, 'p'), {
+    'index.html': '<title>Kahve Defteri</title>\n<link rel="stylesheet" href="src/stil.css">\n<header><h1>Kahve Defteri</h1></header>\n<script type="module" src="src/uygulama.js"></script>',
+    'src/stil.css': 'body { margin: 0 }', 'src/uygulama.js': "// düğme ve seçim burada kurulur, seçim localStorage'da saklanır\nexport const kur = () => {}", 'src/ilgisiz.css': 'td { padding: 0 }'
+  })
+  const store = new IndexStore(path.join(dir, 'd.db'))
+  await store.update(path.join(dir, 'p'), { excludes: [], maxFileKb: 512 })
+  const files = store.rank('Header sağına düğme ekle, seçim localStorage içinde saklansın', { limit: 8 }).map(f => f.path)
+  assert.ok(files.includes('src/stil.css') && !files.includes('src/ilgisiz.css'), String(files))
+  store.close()
+})
+
 test('bozuk veya eski dizin yeniden kurulur', async () => {
   const dir = tempDir()
   writeFiles(dir, { 'p/a.ts': 'export function abc() {}', 'd.db': 'bozuk dosya'.repeat(900) })
@@ -110,6 +123,20 @@ test('çalışma kopyası: eşitleme, fark, anahtar içeren dosya, dışarıda d
   all.release('g1')
   assert.equal(all.acquire(t.project, 'g3').dir, ws.dir, 'boşalan kopya yeniden kullanılır')
   assert.equal(readText(t.root, 'b/c.txt'), 'c')
+})
+
+test('çalışma kopyası: tazelenince önceki düzenlemenin dayandığı sürüm unutulmaz', async () => {
+  const t = core({ 'a.txt': 'ilk', 'b.txt': 'b' })
+  const ws = new Workspaces(path.join(t.dir, 'calisma')).acquire(t.project, 'g1')
+  await ws.sync()
+  await ws.write('a.txt', Buffer.from('asistan'))
+  await ws.write('yeni.txt', Buffer.from('asistan'))
+  const before = await ws.edited()
+  writeFiles(t.root, { 'a.txt': 'kullanıcı', 'yeni.txt': 'kullanıcı', 'b.txt': 'b2' })
+  await ws.restore(before)
+  const { changes } = await ws.changes(rel => t.checkpoints.current(t.project.id, rel), () => null)
+  assert.deepEqual(changes.map(c => [c.path, !!c.stale]), [['a.txt', true], ['yeni.txt', true]])
+  assert.equal(String(await ws.read('b.txt')), 'b2', 'dokunulmayan dosya yenilenir')
 })
 
 test('iç içe .gitignore ve istisna kuralı', async () => {

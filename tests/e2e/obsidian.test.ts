@@ -76,5 +76,16 @@ test('asistanın kararı onay bekler; yazılamayan notun sebebi görünür; gör
   assert.ok(!read(page).includes('Atılacak'))
   await ask(t, '@Claude projeyi anlat')
   await until(() => calls(t).some(c => c.prompt.includes('projeyi anlat') && c.prompt.includes('Düğme tek renk kalacak')))
+})
+
+test('yarım kalan not başka projeye taşınmaz', async () => {
+  const { page: ui } = t
+  await ui.getByRole('button', { name: 'Kasaya not yaz' }).click()
+  await ui.getByLabel('Not', { exact: true }).fill('Yalnız bu projenin kararı.')
+  await t.app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }) }, fs.mkdtempSync(path.join(t.dir, 'ikinci-')))
+  await ui.getByRole('button', { name: /^Deneme Projesi/ }).first().click()
+  await ui.getByRole('menuitem', { name: 'Klasör aç' }).click()
+  await ui.getByText('Bu projeye bir takip sayfası bağlı değil').waitFor()
+  assert.equal(await ui.getByLabel('Not', { exact: true }).count(), 0)
   assert.deepEqual(t.errors, [])
 })

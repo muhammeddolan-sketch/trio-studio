@@ -2,8 +2,16 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 
 export type Kind = 'claude' | 'codex' | 'antigravity'
-/** Modelin yanıtı: düz metin veya araç çağrısı. `group`: Codex MCP araçlarını sunucu adıyla gruplar. */
-export type Reply = { text: string } | { tool: string; group?: string; input: Record<string, unknown> }
+/** Limiti dolan hesaba sağlayıcının verdiği yanıtlar (HTTP 429). */
+const full = (kind: Kind, resetAt: number) => ({
+  claude: { type: 'error', error: { type: 'rate_limit_error', message: "This request would exceed your account's rate limit." } },
+  codex: { error: { type: 'usage_limit_reached', message: 'The usage limit has been reached', plan_type: 'plus', resets_at: resetAt, resets_in_seconds: 5400 } },
+  // Ayrıntı satırı olmayan 429'u agy geçici sayıp dakikalarca yeniden dener.
+  antigravity: { error: { code: 429, message: 'You have exhausted your capacity on this model. Your quota will reset after 1h30m0s.', status: 'RESOURCE_EXHAUSTED', details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'QUOTA_EXHAUSTED', domain: 'cloudcode-pa.googleapis.com', metadata: { quotaResetDelay: '1h30m0s' } }] } }
+})[kind]
+
+/** Modelin yanıtı: düz metin, araç çağrısı veya dolu limit. `group`: Codex MCP araçlarını sunucu adıyla gruplar. */
+export type Reply = { limit: true } | { text: string } | { tool: string; group?: string; input: Record<string, unknown> }
 
 /** Üç sağlayıcının model uç noktasını yerelde taklit eder. İstek başlıkları okunmaz. */
 export async function fakeModel(plan: (request: { kind: Kind; turn: number; body: any }) => Reply) {
@@ -18,6 +26,13 @@ export async function fakeModel(plan: (request: { kind: Kind; turn: number; body
     seen.push({ kind, body })
     const turn = seen.filter(x => x.kind === kind).length
     const step = plan({ kind, turn, body })
+    if ('limit' in step) {
+      const resetAt = Math.floor(Date.now() / 1000) + 5400
+      const claude = { status: 'rejected', reset: resetAt, 'representative-claim': 'five_hour', '5h-status': 'rejected', '5h-reset': resetAt, '5h-utilization': '1.0' }
+      const headers = kind === 'claude' ? Object.fromEntries(Object.entries(claude).map(([k, v]) => [`anthropic-ratelimit-unified-${k}`, String(v)])) : {}
+      res.writeHead(429, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(full(kind, resetAt)))
+      return
+    }
     const stream = (events: (Record<string, any> & { type?: string })[]) => {
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       for (const e of events) res.write(`${e.type ? `event: ${e.type}\n` : ''}data: ${JSON.stringify(e)}\n\n`)

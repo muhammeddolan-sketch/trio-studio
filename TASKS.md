@@ -28,13 +28,23 @@
 - [ ] Gerçek bir hizmette tarayıcıdan oturum açma
 - [ ] ElevenLabs ve Shopify oturumu: Trio'yu tanıtan bir sayfanın yayımlanmasını ister
 
+## Ekranlar ve gerçek denemeler (0.7.0)
+- [x] Kod düzenleyici: sekmeler, bul ve değiştir, sürüm karşılaştırma, seçimi asistana gönderme, dış değişiklik uyarısı
+- [x] Önizleme: yerel siteler ve sunucusuz sayfa, ekran boyutları, konsol, sayfa görüntüsünü göreve ekleme
+- [x] Git: değişiklikler, seçili dosyalarla commit, çakışma, onaylı push, geçmiş
+- [x] Obsidian: kasa ve takip sayfası, not yazma, onay bekleyen kararlar
+- [x] Gerçek modellerle ekip (5 adım, 102 sn), sıfırdan küçük uygulama (Codex, 108 sn), Claude ve Codex'e görsel
+- [x] Limit dolması: gerçek araçlar, limit hatası veren sahte modelle (`tests/cli/limit.test.ts`)
+- [x] Denemelerde bulunanlar: "nasıl" geçen uzun istek araştırma sanılıyordu; Antigravity'ye bağlı dosyalar gitmiyordu; tek araçla çalışırken limit dolunca görev düşüyordu
+- [x] Kod incelemesinde çıkan 13 hata, her biri testiyle. En önemlisi: yarıda kalan adım yeniden denenirken kullanıcının o sırada değiştirdiği dosya sorulmadan eziliyordu
+- [ ] Gerçek modelle iki dakikadan uzun görev; hesabın limitinin gerçekten dolması
+
 ## v0.5 – v0.9 aşamaları
-v0.8 ve v0.9 ekranları eksik:
 - [x] v0.5 hafıza ve dosya seçimi çekirdeği · [x] ekranı
 - [x] v0.6 uzman, ekip, kota politikası çekirdeği · [x] ekranı
 - [x] v0.7 paralel görev, izin kapısı, geri dönüş çekirdeği · [x] ekranı
-- [x] v0.8 Obsidian okuma ve yazma (geçici kasada) · [ ] ekranı
-- [x] v0.9 Git, terminal, önizleme çekirdeği · [x] terminal ekranı · [ ] Monaco, Git ve önizleme ekranları
+- [x] v0.8 Obsidian okuma ve yazma (geçici kasada) · [x] ekranı
+- [x] v0.9 Git, terminal, önizleme çekirdeği · [x] ekranları
 
 ## v1.0
 - [x] Var olan ekranların Electron uçtan uca testleri
@@ -42,7 +52,6 @@ v0.8 ve v0.9 ekranları eksik:
 - [x] Hata senaryoları arayüzde: araç kurulu değil, internet yok, bozuk veritabanından dönüş
 - [ ] Testi olmayanlar: Windows bildirimi, fiziksel monitörler arası DPI geçişi
 - [x] Üç gerçek araçla birer küçük dosya değişikliği (`tests/live`)
-- [ ] Gerçek araçlarla ekip, uzun görev, görsel ve limit dolması
 - [x] Kurulum dosyası ve simge; kurma, açıkken üstüne kurma ve kaldırma gerçek dosyayla denendi, veri klasörü değişmedi
 - [ ] Kod imzası (sertifika ister) ve kendiliğinden güncelleme
 - [ ] electron-builder 27 kararlı olunca yükseltme: kalan 8 güvenlik uyarısı yalnız paketleme aracında

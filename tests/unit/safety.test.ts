@@ -43,6 +43,7 @@ test('dosya işlemleri: listele, oku, oluştur, adlandır, çöpe taşı', async
   assert.deepEqual(t.files.list(t.project.id, '').map(f => [f.name, f.dir, f.secret]), [['src', true, false], ['.env', false, true], ['logo.png', false, false]])
   assert.deepEqual(t.files.list(t.project.id, 'src').map(f => f.name), ['a2.js', 'a10.js', 'b.js'])
   assert.match(t.files.read(t.project.id, 'logo.png').readonly!, /İkili/)
+  for (const rel of ['.env', '.env/', './.env', 'alt\\.env', 'alt/.env//']) assert.throws(() => t.files.read(t.project.id, rel), /Gizli/, rel)
   t.files.create(t.project.id, 'src/yeni/c.ts', false)
   assert.throws(() => t.files.create(t.project.id, 'src/b.js', false), /zaten var/)
   t.files.rename(t.project.id, 'src/yeni/c.ts', 'src/d.ts')

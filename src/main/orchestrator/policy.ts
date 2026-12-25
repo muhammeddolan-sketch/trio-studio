@@ -60,7 +60,7 @@ export function choose(input: PolicyInput): Choice {
   const better = (min: number) => alive.find(c => c.left === null || c.left > min)
 
   if (!usable(first) || exclude.has(first)) {
-    const why = input.needsImages && first === 'antigravity' ? 'görsel alamıyor' : exclude.has(first) ? 'yanıt veremedi' : 'kurulu değil veya kapalı'
+    const why = input.needsImages && first === 'antigravity' ? 'görsel alamıyor' : !exclude.has(first) ? 'kurulu değil veya kapalı' : main.left === 0 ? 'kotası dolu' : 'yanıt veremedi'
     const next = better(settings['quota.protect']) ?? alive[0]
     return next ? result(economic(next), 'run', `${providerNames[first]} ${why}, ${providerNames[next.id]} ile sürüyor`)
       : result(main, exclude.has(first) && main.left === 0 ? 'wait' : 'none', `${providerNames[first]} ${why}`)

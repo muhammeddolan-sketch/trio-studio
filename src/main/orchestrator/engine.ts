@@ -20,10 +20,10 @@ import { titleFrom, type Conversations } from '../services/conversations.ts'
 import type { Processes } from '../services/processes.ts'
 import type { SettingsService } from '../services/settings.ts'
 import type { Skills } from '../skills/skills.ts'
-import { choose, type Choice } from './policy.ts'
+import { choose } from './policy.ts'
 import { buildPrompt, diffText } from './prompt.ts'
 import { applyBlock, parseFileBlocks, parseRequests, parseVerdict } from './protocol.ts'
-import { routeMessage, writes, type SlashCommand } from './router.ts'
+import { routeMessage, writes, writing, type SlashCommand } from './router.ts'
 import { attachmentDir, type Workspace, type Workspaces } from './workspace.ts'
 
 export interface EngineDeps {
@@ -62,7 +62,11 @@ interface Options {
   /** Yarım kalan işin dosyaları çalışma kopyasında duruyor. */
   kept: boolean
   rounds: number
+  /** Düzeltme turunun gidereceği sorun; tur yarıda kalırsa sürdürürken yeniden gerekir. */
+  problem?: string
   verifyLater: boolean
+  /** Kota bekleyen görev bu andan önce kendiliğinden denenmez. */
+  notBefore?: number
 }
 interface Run {
   task: Task
@@ -87,9 +91,13 @@ const delay = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, r
   signal.addEventListener('abort', () => { clearTimeout(timer); reject(new ProviderError('cancelled', 'İptal edildi.')) }, { once: true })
 })
 
+/** Yazan bir adım bittiyse işi çalışma kopyasında durur; sürdürürken kopya tazelenmez. */
+const hasWork = (task: Task) => task.steps.some(s => s.status === 'succeeded' && writing.includes(s.kind))
+
 class Waiting extends Error {
-  readonly choice: Choice
-  constructor(choice: Choice) { super(choice.reason ?? 'Kota bekleniyor'); this.choice = choice }
+  readonly resetAt: number | null
+  readonly notBefore: number
+  constructor(message: string, resetAt: number | null, notBefore = 0) { super(message); this.resetAt = resetAt; this.notBefore = notBefore }
 }
 
 /** Görevleri sıraya alır, uzmanları çalıştırır, farkı izin kapısından geçirip projeye yazar. */
@@ -278,7 +286,7 @@ export class Engine {
 
   #toRecovery(id: string) {
     const task = this.get(id)
-    this.#setOptions(id, { kept: task.steps.some(s => s.status === 'succeeded' && s.kind === 'code') })
+    this.#setOptions(id, { kept: hasWork(task) })
     this.#d.conversations.edit(task.replyId, { status: 'cancelled', content: this.#compose(task) })
     this.#set(id, { status: 'recovery', note: 'Uygulama görev sürerken kapandı. Kaldığı adımdan sürdürebilir veya iptal edebilirsin.' })
   }
@@ -289,7 +297,8 @@ export class Engine {
       const task = this.get(id)
       const next = task.steps.find(s => s.status === 'waiting')
       const route = task.route.steps[next?.position ?? 0]
-      if (next && this.#choose(next.agentId, task.route, this.#options(id), route ?? {}).action === 'run') this.#set(id, { status: 'queued', note: null })
+      const options = this.#options(id)
+      if (next && (options.notBefore ?? 0) <= Date.now() && this.#choose(next.agentId, task.route, options, route ?? {}).action === 'run') this.#set(id, { status: 'queued', note: null })
     }
     this.#schedule()
   }
@@ -348,8 +357,9 @@ export class Engine {
         this.#event(task.id, 'stage', { stage, total: stages.length, agents: steps.map(s => s.agentName) })
         const isWriter = (s: TaskStep) => run.task.route.write && writes({ agentId: s.agentId, kind: s.kind, stage }, this.#d.agents.list())
         // Biri düşse de öbürleri beklenir: yoksa görev bitmiş görünürken arkada kota harcarlar, sonuçları da kaybolur.
-        const failed = (await Promise.allSettled(steps.filter(s => !isWriter(s)).map(s => this.#execute(run, s, false)))).find(r => r.status === 'rejected')
-        if (failed) throw failed.reason
+        const failed = (await Promise.allSettled(steps.filter(s => !isWriter(s)).map(s => this.#execute(run, s, false)))).flatMap(r => (r.status === 'rejected' ? [r.reason as Error] : []))
+        // Biri yalnız beklerken öbürü düştüyse görev düşer: sürdürme, düşen adımı yeniden çalıştırmaz.
+        if (failed.length) throw failed.find(e => !(e instanceof Waiting || (e instanceof ProviderError && e.code === 'offline'))) ?? failed[0]
         for (const s of steps.filter(isWriter)) await this.#execute(run, s, true)
       }
       if (run.pause) { keep = true; this.#pauseNow(run); return }
@@ -360,8 +370,8 @@ export class Engine {
       if (this.#stopping) { this.#d.db.run("UPDATE task_steps SET status='waiting' WHERE task_id=? AND status IN ('running','cancelled')", task.id); this.#toRecovery(task.id); keep = true }
       else if (error instanceof Waiting) {
         keep = true
-        this.#setOptions(task.id, { kept: run.task.steps.some(s => s.status === 'succeeded' && s.kind === 'code') })
-        this.#set(task.id, { status: 'quota', note: `${error.message}.${error.choice.resetAt ? ` Yenilenme: ${new Date(error.choice.resetAt).toLocaleString('tr-TR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}` })
+        this.#setOptions(task.id, { kept: hasWork(run.task), notBefore: error.notBefore })
+        this.#set(task.id, { status: 'quota', note: `${error.message}.${error.resetAt ? ` Yenilenme: ${new Date(error.resetAt).toLocaleString('tr-TR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}` })
       } else if (run.abort.signal.aborted) this.#cancelled(task.id)
       else if (error instanceof ProviderError && error.code === 'offline') { keep = true; this.#pauseNow(run, `${error.message} Bağlanınca sürdür, tamamlanan adımlar saklandı.`) }
       else this.#fail(task.id, (error as Error).message)
@@ -373,7 +383,7 @@ export class Engine {
   }
 
   #pauseNow(run: Run, note = 'Tamamlanan adımlar saklandı. Sürdürünce sonraki adımdan başlar.') {
-    this.#setOptions(run.task.id, { kept: run.task.steps.some(s => s.status === 'succeeded' && s.kind === 'code') })
+    this.#setOptions(run.task.id, { kept: hasWork(run.task) })
     this.#set(run.task.id, { status: 'paused', note })
   }
 
@@ -419,7 +429,12 @@ export class Engine {
     const recent = conversations.messages(task.conversationId, conversations.message(task.messageId).seq, options.command === 'summary' ? 60 : 6).messages.filter(m => m.content && m.role !== 'system')
     const older = recent.length ? conversations.related(task.conversationId, options.text, recent[0]!.seq, 3) : []
     const rules = access === 'none' ? null : await this.#rules(workspace)
-    const files = access === 'none' ? [] : run.files
+    const files = access === 'none' ? [] : [...run.files]
+    // Dosya açamayan asistan, önceki adımın değiştirdiğini ve projenin test düzenini ancak burada görür.
+    if (!tools && access !== 'none') {
+      const more = [...(task.route.write ? await workspace!.edited() : []).filter(e => e.data).map(e => [e.path, 'bu görevde değişti'] as const), ...(step.kind === 'test' && workspace?.has('package.json') ? [['package.json', 'test düzeni'] as const] : [])]
+      for (const [p, reason] of more) if (!files.some(f => f.path === p)) files.push({ path: p, score: 0, reason, size: 0, pinned: false })
+    }
     let left = budget
     const withContent = tools ? files : await Promise.all(files.map(async f => {
       const data = await workspace?.read(f.path)
@@ -494,19 +509,27 @@ export class Engine {
   }
   #current(projectId: string, rel: string) { try { return this.#d.checkpoints.current(projectId, rel) } catch { return null } }
 
-  async #execute(run: Run, step: TaskStep, write: boolean, problem: string | null = null) {
+  async #execute(run: Run, step: TaskStep, write: boolean) {
     const { task, options, abort } = run
     const { providers, settings } = this.#d
     const routeStep = task.route.steps[step.position]
+    // Rotada yeri olmayan adım düzeltme turudur.
+    const problem = routeStep ? null : this.#options(task.id).problem ?? null
     const exclude = new Set<ProviderId>()
     const before = write ? await run.workspace!.edited() : []
     const access = write ? 'write' : task.route.project ? 'read' : 'none'
     let retried = false
     let last: ProviderError | null = null
+    let limited: ProviderId | null = null
     for (;;) {
       if (abort.signal.aborted) throw new ProviderError('cancelled', 'İptal edildi.')
       const choice = this.#choose(step.agentId, task.route, options, routeStep ?? {}, exclude)
-      if (choice.action === 'wait') { this.#setStep(task.id, step.id, { status: 'waiting', started_at: null }); throw new Waiting(choice) }
+      if (choice.action === 'wait' || (choice.action === 'none' && limited)) {
+        this.#setStep(task.id, step.id, { status: 'waiting', started_at: null, error: null })
+        // Araç "doldu" derken gösterge birkaç yüzde kalmış diyebilir; aynı araca art arda gidilmesin.
+        throw choice.action === 'wait' ? new Waiting(choice.reason ?? 'Kota bekleniyor', choice.resetAt)
+          : new Waiting(`${providerNames[limited!]} limiti doldu, on dakika sonra yeniden denenir`, null, Date.now() + 600_000)
+      }
       if (choice.action === 'none') {
         const error = last ?? new ProviderError('missing', choice.reason ?? 'Kullanılabilir asistan yok.')
         this.#setStep(task.id, step.id, { status: 'failed', error: error.message, finished_at: Date.now() })
@@ -547,6 +570,7 @@ export class Engine {
         } else if (['quota', 'auth', 'missing', 'network', 'output'].includes(known.code)) {
           this.#event(task.id, 'warning', { text: `${providerNames[provider]}: ${known.message}` }, step.id)
           exclude.add(provider)
+          if (known.code === 'quota') limited ??= provider
         } else throw known
       } finally { mcp?.close(); live.stop(); release() }
     }
@@ -607,12 +631,12 @@ export class Engine {
   async #fix(run: Run, problem: string, label: string) {
     const coder = run.task.steps.findLast(s => s.kind === 'code') ?? run.task.steps.findLast(s => ['test', 'doc'].includes(s.kind))
     if (!coder) return false
-    this.#setOptions(run.task.id, { rounds: this.#options(run.task.id).rounds + 1 })
+    this.#setOptions(run.task.id, { rounds: this.#options(run.task.id).rounds + 1, problem })
     const last = run.task.steps.at(-1)!
     const id = this.#addStep(run.task.id, last.position + 1, last.stage + 1, 'code', coder.agentId)
     this.#set(run.task.id, {})
     this.#event(run.task.id, 'stage', { text: label, agents: [coder.agentName] }, id)
-    await this.#execute(run, run.task.steps.find(s => s.id === id)!, true, problem)
+    await this.#execute(run, run.task.steps.find(s => s.id === id)!, true)
     return true
   }
   #canFix(run: Run) { return run.task.route.write && this.#options(run.task.id).rounds < this.#d.settings.get('tasks.fixRounds') }
@@ -778,11 +802,17 @@ export class Engine {
     if (run) { run.pause = true; this.#set(id, { note: 'Bu adım bitince duraklayacak' }) }
     else if (this.get(id).status === 'queued') this.#set(id, { status: 'paused', note: null })
   }
-  resume(id: string) {
+  async resume(id: string) {
     const run = this.#running.get(id)
     if (run) { run.pause = false; this.#set(id, { note: null }); return }
     const { status } = this.get(id)
     if (!['paused', 'quota', 'recovery'].includes(status)) throw new Error('Bu görev sürdürülemez.')
+    if (status === 'quota') {
+      // Limit bu arada yenilenmiş olabilir; eski göstergeye bakıp yeniden beklemesin.
+      this.#set(id, { note: 'Kota yeniden okunuyor' })
+      await this.#d.providers.refreshQuota(undefined, 0)
+      if (this.get(id).status !== 'quota') return
+    }
     this.#set(id, { status: 'queued', note: null })
     this.#schedule()
   }
@@ -791,7 +821,7 @@ export class Engine {
     const task = this.get(id)
     if (!['failed', 'cancelled'].includes(task.status)) throw new Error('Yalnızca başarısız veya iptal edilmiş görev yeniden denenir.')
     // Yazma adımının çıktısı kopyayla birlikte silindi; oradan başlanır. Plan gibi adımlar ve düşen adımla eşzamanlı bitenler korunur.
-    const lost = (s: TaskStep) => s.status !== 'succeeded' || ['code', 'test', 'doc'].includes(s.kind)
+    const lost = (s: TaskStep) => s.status !== 'succeeded' || writing.includes(s.kind)
     const from = task.steps.find(lost)
     const again = task.steps.filter(s => !from || lost(s) || s.stage > from.stage)
     this.#d.db.tx(() => {

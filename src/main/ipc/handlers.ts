@@ -24,7 +24,8 @@ export interface Desktop {
   info: () => { version: string; electron: string; node: string; packaged: boolean }
   /** Kaydedilmemiş dosya sayısı; pencere kapanırken sorulur. */
   unsaved: (count: number) => void
-  restart: () => void
+  /** Kullanıcı kapanışı onaylarsa `prepare` çalışır ve uygulama yeniden açılır. */
+  restart: (prepare: () => void) => Promise<void>
 }
 
 const h = <I, O>(input: Schema<I>, run: (input: I) => O | Promise<O>) => ({ input, run })
@@ -241,7 +242,7 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
     'commands.classify': h(s.object({ command: s.string(500) }), i => classifyCommand(i.command)),
 
     'git.status': h(inProject, i => Git.status(root(i.projectId))),
-    'git.diff': h(s.object({ projectId: id, path: rel, from: s.optional(rel) }), i => Git.diff(root(i.projectId), i.path, i.from)),
+    'git.diff': h(s.object({ projectId: id, path: rel }), i => Git.diff(root(i.projectId), i.path)),
     'git.resolve': h(s.object({ projectId: id, path: rel }), i => Git.resolve(root(i.projectId), i.path)),
     'git.log': h(inProject, i => Git.log(root(i.projectId))),
     'git.commit': h(s.object({ projectId: id, paths: s.array(rel, 2000), message: s.string(4000, 1) }), i => Git.commit(root(i.projectId), i.paths, i.message)),
@@ -297,8 +298,7 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
       const found = listBackups(studio.dir).find(b => b.name === name)
       if (!found) throw new Error('Yedek bulunamadı.')
       if (engine.runningCount()) throw new Error('Görev sürerken yedekten dönülemez.')
-      fs.writeFileSync(path.join(studio.dir, 'geri-yukle.txt'), name)
-      desktop.restart()
+      return desktop.restart(() => fs.writeFileSync(path.join(studio.dir, 'geri-yukle.txt'), name))
     })
   }
 }

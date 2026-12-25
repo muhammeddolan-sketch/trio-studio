@@ -137,16 +137,22 @@ export class IndexStore {
       if (/\.(md|txt|json|ya?ml|svg|csv)$/i.test(p)) s.score *= 0.5
     }
     const leaders = [...scores].sort((a, b) => b[1].score - a[1].score).slice(0, 5)
+    const linked = new Map<string, string>()
     for (const [p, s] of leaders) {
       const file = byPath.get(p)!
-      for (const { target } of this.#db.all<{ target: string }>('SELECT target FROM imports WHERE file_id=?', file.id)) add(target, s.score * 0.3, `${path.posix.basename(p)} kullanıyor`)
+      for (const { target } of this.#db.all<{ target: string }>('SELECT target FROM imports WHERE file_id=?', file.id)) {
+        linked.set(target, p)
+        add(target, s.score * 0.3, `${path.posix.basename(p)} kullanıyor`)
+      }
       for (const { file_id } of this.#db.all<{ file_id: number }>('SELECT file_id FROM imports WHERE target=? LIMIT 12', p)) add(files.get(file_id)!.path, s.score * 0.2, `${path.posix.basename(p)} dosyasını kullanıyor`)
     }
     for (const p of options.recent ?? []) if (byPath.has(p) && (scores.has(p) || !all.length)) add(p, 1.5, 'yeni değişti')
     const excluded = new Set(options.excluded)
     const pinned = (options.pinned ?? []).map((p): SelectedFile => ({ path: p, score: 100, reason: 'elle eklendi', size: byPath.get(p)?.size ?? 0, pinned: true }))
     const top = leaders[0]?.[1].score ?? 0
-    const picked = [...scores].filter(([p, s]) => !excluded.has(p) && !options.pinned?.includes(p) && s.score >= Math.max(1.5, top * 0.22))
+    const enough = (p: string) => (scores.get(p)?.score ?? 0) >= Math.max(1.5, top * 0.22)
+    // Seçilen sayfanın stil dosyası ve betiği, istekte hiç geçmese de işin parçasıdır.
+    const picked = [...scores].filter(([p]) => !excluded.has(p) && !options.pinned?.includes(p) && (enough(p) || (linked.has(p) && enough(linked.get(p)!))))
       .sort((a, b) => b[1].score - a[1].score || a[0].length - b[0].length).slice(0, Math.max(0, options.limit - pinned.length))
       .map(([p, s]): SelectedFile => ({ path: p, score: Math.round(s.score * 10) / 10, reason: [...s.why].sort((a, b) => b[1] - a[1])[0]![0], size: byPath.get(p)!.size, pinned: false }))
     return [...pinned, ...picked]

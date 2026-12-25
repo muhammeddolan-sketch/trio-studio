@@ -48,7 +48,8 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
     assert.equal(task.status, 'succeeded', task.error ?? '')
     const calls = s.calls()
     assert.deepEqual(calls.map(c => c.role).slice(0, 2).sort(), ['Proje Yöneticisi', 'UI/UX Tasarımcısı'])
-    assert.ok(Math.abs(calls[0].at - calls[1].at) < 280, 'aynı aşama birlikte başlar')
+    const [plan, design] = task.steps
+    assert.ok(plan!.stage === design!.stage && plan!.startedAt! < design!.finishedAt! && design!.startedAt! < plan!.finishedAt!, 'aynı aşama birlikte yürür')
     assert.equal(calls[2].role, 'Frontend Geliştirici')
     assert.ok(calls.find(c => c.role === 'Kod Denetçisi').prompt.includes('+.btn{color:red}'), 'denetçi farkı görür')
     assert.equal(calls.filter(c => c.fixing).length, 1)
@@ -224,6 +225,84 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
     s.setQuota({})
     await s.providers.refreshQuota('codex', 0)
     assert.equal((await s.wait(task.id, 'succeeded')).steps[0]!.provider, 'codex')
+  })
+
+  it('görev sürerken limit dolar ve başka asistan yoksa görev düşmez, yenilenince sürer', async () => {
+    const s = await studio(base)
+    s.settings.set('providers.claude.enabled', false)
+    s.settings.set('providers.antigravity.enabled', false)
+    s.engine.start()
+    const state = (h: number, fail?: string) => fs.writeFileSync(path.join(s.dir, 'durum.json'), JSON.stringify({ quota: { codex: { h } }, fail }))
+    state(0, 'quota')
+    const task = await s.wait(s.send('sunucu dosyasını düzelt [yaz:src/login.js=y]').id)
+    assert.equal(task.status, 'quota', task.error ?? '')
+    assert.match(task.note!, /Codex.*Yenilenme/)
+    state(100)
+    await s.providers.refreshQuota('codex', 0)
+    assert.equal((await s.wait(task.id, 'succeeded')).steps[0]!.provider, 'codex')
+
+    // Araç "doldu" derken gösterge birkaç yüzde kalmış diyebilir: aynı araca art arda gidilmez, sürdürme kullanıcıda kalır.
+    state(2, 'quota')
+    const again = await s.wait(s.send('sunucu dosyasını düzelt [yaz:src/login.js=z]').id)
+    assert.equal(again.status, 'quota', again.error ?? '')
+    assert.match(again.note!, /Codex limiti doldu/)
+    const count = s.calls().length
+    for (let i = 0; i < 3; i++) await s.providers.refreshQuota('codex', 0)
+    await sleep(200)
+    assert.deepEqual([s.engine.get(again.id).status, s.calls().length], ['quota', count])
+    state(100)
+    await s.engine.resume(again.id)
+    await s.wait(again.id, 'succeeded')
+  })
+
+  it('kota beklerken veya düşünce önceki adımların işi kaybolmaz', async () => {
+    const s = await studio(base)
+    const state = (fail?: string, failIn?: string) => fs.writeFileSync(path.join(s.dir, 'durum.json'), JSON.stringify({ fail, failIn }))
+    const resumed = async (id: string) => { state(); await s.engine.resume(id); return s.wait(id, 'succeeded') }
+
+    // Belge yazıldı, denetim limitte kaldı.
+    state('quota', 'review')
+    const doc = await s.wait(s.send('kurulum belgesini yaz [yaz:docs/kurulum.md=belge]', { teamId: s.agents.teams().find(t => t.name === 'Dokümantasyon')!.id }).id)
+    assert.deepEqual([doc.status, doc.steps.map(x => x.status)], ['quota', ['succeeded', 'waiting']], doc.error ?? '')
+    await resumed(doc.id)
+    assert.equal(readText(s.root, 'docs/kurulum.md').trim(), 'belge')
+
+    // Doğrulama düştü, düzeltme turu limitte kaldı: sürdürünce neyi düzelteceğini yine bilir.
+    s.projects.update(s.project.id, { settings: { verify: [{ id: 'v', command: `node -e "process.exit(require('fs').readFileSync('src/login.js','utf8').includes('düzeltildi')?0:1)"`, approved: true, auto: true }] } })
+    state('quota', 'fixing')
+    const fix = await s.wait(s.send('sunucu dosyasını düzelt [yaz:src/login.js=x]').id)
+    assert.deepEqual([fix.status, fix.steps.map(x => x.status)], ['quota', ['succeeded', 'waiting']], fix.error ?? '')
+    assert.equal((await resumed(fix.id)).note, null)
+    assert.match(s.calls().at(-1).prompt, /## Giderilecek sorun[\s\S]*başarısız oldu \(çıkış kodu 1\)/)
+    assert.equal(readText(s.root, 'src/login.js'), 'x düzeltildi')
+  })
+
+  it('eşzamanlı adımlardan biri kota beklerken öbürü düşerse görev eksik adımla sürmez', async () => {
+    const s = await studio(base, { claude: { h: 0 } })
+    s.settings.set('quota.switching', false)
+    const task = await s.wait(s.send('@ekip butonu düzelt [hata:antigravity:unknown]').id)
+    assert.deepEqual([task.status, task.steps.slice(0, 2).map(x => x.status)], ['failed', ['waiting', 'failed']], task.note ?? '')
+  })
+
+  it('yarım kalan adım geri alınırken kullanıcının araya giren değişikliği ezilmez', async () => {
+    const s = await studio(base)
+    const { id } = s.send('@ekip sunucu dosyasını düzelt [yaz:src/login.js=asistan] [hata:antigravity:quota]')
+    while (!s.engine.get(id).steps.some(x => x.kind === 'code' && x.status === 'succeeded')) await sleep(10)
+    writeFiles(s.root, { 'src/login.js': 'kullanıcı' })
+    const task = await s.wait(id)
+    assert.equal(task.steps.find(x => x.kind === 'test')!.provider, 'codex', 'ilk araç limitte düştü')
+    assert.equal(task.status, 'approval', task.error ?? '')
+    assert.equal(readText(s.root, 'src/login.js'), 'kullanıcı')
+  })
+
+  it('dosya açamayan asistan, önceki adımın yazdığını ve test düzenini görür', async () => {
+    const s = await studio({ ...base, 'package.json': '{ "scripts": { "test": "vitest" } }' })
+    const task = await s.wait(s.send('@ekip sunucu dosyasını düzelt [yaz:src/yepyeni.js=ilk hali]').id)
+    assert.equal(task.status, 'succeeded', task.error ?? '')
+    const { provider, prompt } = s.calls().find(c => c.role === 'Test Uzmanı')
+    assert.equal(provider, 'antigravity')
+    assert.match(prompt, /### src\/yepyeni\.js\nilk hali/)
+    assert.match(prompt, /### package\.json\n.*vitest/)
   })
 
   it('araçsız asistan metin bloklarıyla yazar; gizli dosya yazılmaz', async () => {

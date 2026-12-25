@@ -15,7 +15,11 @@ interface PageState { error: string; busy: boolean; back: boolean; outside: stri
 const sizes: Record<Size, { label: string; width?: number; height?: number }> = {
   fit: { label: 'Pencereye göre' }, desktop: { label: 'Masaüstü', width: 1440 }, tablet: { label: 'Tablet', width: 820, height: 1180 }, mobile: { label: 'Mobil', width: 390, height: 844 }, custom: { label: 'Özel boyut' }
 }
-const short = (url: string) => decodeURI(url.replace(/^(https?|proje):\/\/(p\w+\/)?/, '').replace(/^([^/]+)\/$/, '$1'))
+function short(url: string) {
+  const text = url.replace(/^(https?|proje):\/\/(p\w+\/)?/, '').replace(/^([^/]+)\/$/, '$1')
+  // UTF-8 olmayan kaçış dizisi (%FE) çözülemez; adres olduğu gibi görünür.
+  try { return decodeURI(text) } catch { return text }
+}
 /** "5173", "localhost:5173/hakkinda", "hakkinda.html" veya tam adres. */
 function address(text: string, current: string) {
   const value = text.trim()
@@ -44,7 +48,8 @@ export function Preview() {
     setServers(null)
     const found = await attempt(() => call('preview.servers', { projectId })) ?? []
     setServers(found)
-    if (found.length === 1 && !preview.get().url) visit(found[0]!.url)
+    // Ararken proje değiştiyse bu ekran kapanmıştır; bulunan site yeni projeye taşınmaz.
+    if (stage.current && found.length === 1 && !preview.get().url) visit(found[0]!.url)
   }
   useEffect(() => { if (!url) void search() }, [])
   useEffect(() => { if (document.activeElement !== input.current) setText(short(url)) }, [url])

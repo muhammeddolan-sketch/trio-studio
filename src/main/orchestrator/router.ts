@@ -43,6 +43,8 @@ const rx = {
   polite: /\b\p{L}+[aeiu]r mi(sin|siniz|yiz)\b/u,
   question: /\b(nasil|nedir|neden|nicin|niye|hangi|nerede|nereye|kim|kac|ne zaman|ne ise|ne yap\p{L}*|acikla\p{L}*|anlat\p{L}*|ozetle\p{L}*|farki? ne|what|why|how|where|which|explain)\b|\bm[iu](dir|yim)?\s*\?|\?\s*$/u,
   change: /\b(duzelt|degistir|ekle|olustur|kaldir|guncelle|uygula|gelistir|iyilestir|refactor|refaktor|donustur|yenile|implement|entegre|ayarla(?!r)|hizala|buyut|kucult|temizle|sadelestir|hizlandir|tamamla|fix|add|change|create|update|remove|rename|build|write|convert|replace|move)\p{L}*|\b(yaz|yap|sil|tasi|kur|bagla|cevir|cikar|koy)(sana|in|iver|alim)?\b/u,
+  /** Emir kipinde biten istek: "… ekle.", "… yap ve". "Ekle düğmesi", "ekleme sayfası" ve "ekleme yapma" emir değildir. */
+  order: /\b(duzelt|degistir|ekle|olustur|kaldir|guncelle|uygula|gelistir|iyilestir|donustur|yenile|ayarla|hizala|buyut|kucult|temizle|sadelestir|hizlandir|tamamla|yaz|yap|sil|tasi|kur|bagla|cevir|cikar|koy)(in|yin|iver|sana|alim|elim|yelim)?(?=\s*([,.;:!)]|$|ve\b|sonra\b|lutfen\b))|^(please )?(fix|add|change|create|update|remove|rename|build|write|convert|replace|move|implement|refactor)\b/u,
   plan: /\b(plan\p{L}*|yol haritasi|adimlara bol\p{L}*|mimari\p{L}*|roadmap)\b/u,
   design: /\b(tasarla|tasarim\p{L}*|redesign|ui oneri\p{L}*|ux)\b/u,
   review: /\b(incele\p{L}*|denetle\p{L}*|gozden gecir\p{L}*|kontrol et\p{L}*|hata bul\p{L}*|review|audit)\b/u,
@@ -99,10 +101,14 @@ export function routeMessage(raw: string, options: RouteOptions): RouteResult {
   const limited = t.replace(rx.limit, ' ')
   const rest = limited.replace(/\b(degistirme|dokunma)\b/g, ' ')
   const readOnly = rx.readOnly.test(limited) || (rest !== limited && !rx.change.test(rest))
-  const asks = rx.question.test(t) && !polite
+  // Soru sözcüğü yalnız kendi cümlesini soruya çevirir: "… uygulaması yap. README'ye nasıl açılacağını yaz." bir geliştirme işidir.
+  const order = rest.split(/(?<=[.!?])\s+|\n+/).find(s => rx.order.test(s) && (!rx.question.test(s) || rx.docs.test(s)))
+  const asks = rx.question.test(t) && !polite && !order
   const wantsChange = !readOnly && !asks && (rx.change.test(rest) || polite)
   const inProject = options.hasFiles || rx.project.test(t) || rx.frontend.test(t) || rx.backend.test(t)
 
+  // İşin türünü ilk emir cümlesi belirler; sonrakiler ("testini de yaz", "mimariyi bozma") onun ayrıntısıdır.
+  const main = order ?? t
   let intent: StepKind
   let special: string | null = null
   if (parsed.command) intent = commandIntent[parsed.command] ?? 'chat'
@@ -110,11 +116,11 @@ export function routeMessage(raw: string, options: RouteOptions): RouteResult {
     intent = wantsChange && !rx.review.test(t) ? 'code' : 'review'
     special = 'performance'
   } else if (rx.security.test(t) && (rx.review.test(t) || !wantsChange) && !asks) { intent = 'review'; special = 'security' }
-  else if (rx.review.test(t) && !/\b(duzelt|uygula)/.test(t)) intent = 'review'
-  else if (rx.docs.test(t) && wantsChange) intent = 'doc'
-  else if (rx.test.test(t) && wantsChange && /\btest\p{L}*\b[^.]*\b(yaz|ekle|olustur)/u.test(t)) intent = 'test'
+  else if (rx.review.test(main) && !/\b(duzelt|uygula)/.test(t)) intent = 'review'
+  else if (rx.docs.test(main) && wantsChange) intent = 'doc'
+  else if (rx.test.test(main) && wantsChange && /\btest\p{L}*\b[^.]*\b(yaz|ekle|olustur)/u.test(main)) intent = 'test'
   else if (rx.design.test(t) && !rx.change.test(t.replace(rx.design, ''))) intent = 'design'
-  else if (rx.plan.test(t) && !asks && !/\b(uygula|gelistir|yaz)\b/.test(t.replace(rx.plan, ''))) intent = 'plan'
+  else if (rx.plan.test(main) && !asks && !/\b(uygula|gelistir|yaz)\b/.test(main.replace(rx.plan, ''))) intent = 'plan'
   else if (wantsChange) intent = 'code'
   else if (rx.research.test(t)) intent = 'research'
   else intent = inProject && (asks || readOnly || words(t).length > 3) ? 'research' : 'chat'
@@ -146,7 +152,7 @@ export function routeMessage(raw: string, options: RouteOptions): RouteResult {
     return { parsed, route: { ...merged, write, project: merged.project || merged.steps.some(s => s.kind !== 'chat') } }
   }
   const team = options.teamId ? options.teams.find(x => x.id === options.teamId)
-    : parsed.team || (complete && intent === 'code') ? options.teams.find(x => x.builtinKey === (complete ? 'full' : 'standard')) : undefined
+    : parsed.team || (complete && intent === 'code' && !parsed.providers.length) ? options.teams.find(x => x.builtinKey === (complete ? 'full' : 'standard')) : undefined
 
   if (parsed.agents.length) {
     return done({
@@ -181,6 +187,8 @@ export function routeMessage(raw: string, options: RouteOptions): RouteResult {
 }
 
 /** Uzmanın yazma yetkisi yoksa adım türü ne olursa olsun dosya değiştiremez. */
+/** Dosya yazabilen adım türleri. */
+export const writing: StepKind[] = ['code', 'test', 'doc']
 export function writes(step: RouteStep, agents: Agent[]) {
-  return ['code', 'test', 'doc'].includes(step.kind) && !!agents.find(a => a.id === step.agentId)?.canWrite
+  return writing.includes(step.kind) && !!agents.find(a => a.id === step.agentId)?.canWrite
 }

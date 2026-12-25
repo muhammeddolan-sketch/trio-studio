@@ -146,7 +146,9 @@ if (args[0] === 'app-server') {
   if (review) say.push(request.includes('[duzelt]') ? 'Hata var\nTRIO-SONUÇ: DÜZELT' : 'TRIO-SONUÇ: ONAY')
   const text = say.join('\n\n')
   // Durum dosyasındaki "fail" görev sürerken de değişebilir: bağlantının yarıda kopması böyle benzetilir.
-  const fail = JSON.parse(fs.readFileSync(stateFile, 'utf8')).fail ?? mark('hata').map(m => m.split(':')).find(([p]) => p === provider)?.[1]
+  // "failIn" yalnız denetimi (review) veya düzeltme turunu (fixing) düşürür.
+  const now = JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+  const fail = (!now.failIn || { review, fixing }[now.failIn] ? now.fail : null) ?? mark('hata').map(m => m.split(':')).find(([p]) => p === provider)?.[1]
   const messages = { quota: "You've hit your usage limit", auth: 'Not logged in', network: 'fetch failed ENOTFOUND', unknown: 'beklenmeyen' }
 
   if (provider === 'claude') {

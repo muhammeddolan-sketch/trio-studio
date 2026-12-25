@@ -13,7 +13,7 @@ renderer (React)  ──IPC (tipli, doğrulanan)──  main
                                                 ├─ mcp           MCP geçidi, sunucu bağlantıları, oturumlar
                                                 ├─ permissions   tek izin kapısı, onaylar
                                                 ├─ checkpoints   geri dönüş noktaları
-                                                └─ integrations  obsidian, git, terminal
+                                                └─ integrations  obsidian, git, terminal, önizleme
 ```
 
 **Bir değişiklik görevinin yolu:** yönlendir → kuyruk → çalışma kopyası → uzman kopyada çalışır → fark çıkarılır → izin kapısı → geri dönüş noktası → projeye yazılır → onaylı doğrulama komutu → sonuç.
@@ -57,6 +57,33 @@ Bedeli: araçların kendi oturum sürekliliği kullanılmaz, bağlamı uygulama 
 - Antigravity modele araçların yalnız adını gösterir; girdi şemaları isteme yazılır.
 - Eklentilerden yalnız skill ve MCP sunucusu alınır. Kancaları, komutları ve ajanları çalıştırılmaz. Codex eklentileri kendi çalışma ortamına bağlı olduğu için alınmaz.
 - ChatGPT hesabındaki bağlantılar kapalıdır: Codex çalışırken izin soramaz.
+
+## Dosya açamayan asistana ne gider
+
+Antigravity yalnız istemde yazanı görür. 25 Aralık'taki gerçek ekip denemesinde sayfanın stil dosyası gitmedi ve iki adım "eksik dosya" dedi. Bu yüzden seçilen sayfanın bağlı dosyaları istekte geçmese de eklenir; sonraki adımlar o görevde değişen dosyaları, test adımı ayrıca `package.json`'ı görür.
+
+## Önizleme neden `<webview>`
+
+| Desen | Artısı | Eksisi | Karar |
+|---|---|---|---|
+| `<iframe>` | En az kod | Uygulama yabancı site sayılır: çerez hiç gitmez, giriş yapılamaz. `X-Frame-Options` veya `frame-ancestors` kullanan sayfa açılmaz (2026-12-25'te ölçüldü) | Hayır |
+| `WebContentsView` | Electron'un önerdiği yol | Sayfa her zaman üstte çizilir; menü, pencere ve bildirim arkasında kalır | Hayır |
+| `<webview>` | Gerçek tarayıcı sayfası; çerez, giriş ve konsol çalışır, arayüzün altında kalabilir | Electron ileride değiştirebileceğini söylüyor; tıklama ve kısayol olayları uygulamaya gelmez | **Seçildi** |
+
+- Sayfanın oturumu ayrıdır (`onizleme`), uygulamaya köprüsü yoktur. Yalnız bu bilgisayardaki adresler açılır; dış bağlantı engellenir ve tarayıcıda açma önerilir.
+- Sunucusu olmayan düz site `proje://` adresiyle açılır. Bu adres yalnız proje klasörünü okur; gizli dosyaları ve `.git`'i vermez.
+- Sayfadaki tıklama ve kısayollar `before-mouse-event` ve `before-input-event` ile uygulamaya taşınır: açık menü kapanır, `Ctrl+K` çalışır.
+
+## Limit dolunca
+
+Kurulu araçlara yerel bir sahte modelden limit hatası verildi (2026-12-25). Claude aboneliği 8, Codex 4, Antigravity 5 saniyede bırakıyor ve nedeni kendi sözüyle yazıyor. API anahtarıyla çalışan Claude ve ayrıntısız 429 alan Antigravity ise bunu geçici sayar; ikisi de 50 saniye sonra hâlâ deniyordu.
+
+Trio limit hatasında önce kotayı okur, sonra öbür araca geçer. Başka araç yoksa görev düşmez: yenilenme saatine kadar bekler. Araç "doldu" derken gösterge birkaç yüzde kalmış diyorsa on dakika sonra yeniden dener. Bu yol `tests/cli/limit.test.ts` ile sınanır.
+
+## Düzenleyici ve Git
+
+- Düzenleyici Monaco'dur, yalnız dosya açılınca yüklenir. Kaydederken dosyanın satır sonu biçimi korunur; diskte değişen dosya sessizce ezilmez.
+- Git ekranı bilgisayardaki `git`'i çalıştırır. `.git` izlendiği için terminalde yapılan işlem de ekrana yansır. Yalnız işaretli dosyalar commit'e girer, gizli dosya işaretsiz gelir, push her seferinde sorulur. Yollar git'e `:(literal)` ile ve girdiden verilir: `[id]` gibi adlar kalıp sayılmaz, yüzlerce dosya komut satırına sığmama derdi olmadan tek commit'e girer. Uzaktaki değişikliği almak (pull) ve dal değiştirmek terminale bırakıldı.
 
 ## En zayıf halka: araçların çıktı biçimi
 

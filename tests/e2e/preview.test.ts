@@ -61,6 +61,10 @@ test('yerel site oturum çereziyle gezilir, bağlantılar ve geri çalışır', 
   await until(async () => await address().inputValue() === `localhost:${port}/yeni`)
   await button('Geri').click()
   await title('Sayfa /ic')
+  // UTF-8 olmayan kaçış dizisi adres kutusunu düşürmez.
+  await go(`localhost:${port}/?ad=%FE`)
+  await title('Sayfa /?ad=%FE')
+  assert.equal(await address().inputValue(), `localhost:${port}/?ad=%FE`)
   await go(`localhost:${port}/dogrudan`)
   await title('Sayfa /dogrudan')
 })

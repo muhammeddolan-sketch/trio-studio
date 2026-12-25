@@ -19,5 +19,7 @@ Claude Code, Codex ve Antigravity'yi tek Windows uygulamasında birleştirir. Ar
 - Araç, MCP sunucusuna doğrudan bağlanmaz: her çağrı `mcp/` geçidinden ve izin kapısından geçer. Hesap bağlantıları Claude'da aynı kapıya sorar.
 - Model çıktısı komut değildir. Komut yalnızca kullanıcı onayıyla çalışır.
 - Sağlayıcı çıktısını yalnızca `providers/<ad>.ts` bilir.
+- İstek yönlendirmesi `orchestrator/router.ts` içindeki kurallardır. Yanlış anlaşılan bir istek önce `tests/unit/routing.test.ts` tablosuna örnek olarak girer.
+- Önizlenen sayfaya köprü (preload) verilmez; adres denetimi `integrations/previewPage.ts` içindedir.
 - Gerçek bir Obsidian kasasına test yazmaz; testler geçici kasa kurar.
 - Gerçek ve benzetilmiş test sonucu raporda ayrı yazılır.

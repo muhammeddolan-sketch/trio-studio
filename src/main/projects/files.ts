@@ -38,7 +38,8 @@ export class Files {
     }).sort((a, b) => Number(b.dir) - Number(a.dir) || collator.compare(a.name, b.name))
   }
 
-  read(projectId: string, rel: string): FileContent {
+  read(projectId: string, path: string): FileContent {
+    const rel = normalizeRel(path)
     if (isSecret(rel)) throw new Error('Gizli dosya. Açılmaz ve asistanlara gönderilmez.')
     const file = this.absolute(projectId, rel)
     const stat = fs.statSync(file, { throwIfNoEntry: false })

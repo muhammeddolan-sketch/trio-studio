@@ -43,7 +43,17 @@ test('istek doğru uzmana gider, basit iş ekip çalıştırmaz', () => {
     'Menüye dokunma, butonun rengini düzelt': 'code true frontend',
     'Şifre değiştirme ekranını düzelt': 'code true frontend',
     'Menüye dokunma': 'research false architect',
-    'Başlığı büyüt, gerisine dokunma': 'code true frontend'
+    'Başlığı büyüt, gerisine dokunma': 'code true frontend',
+    // Soru sözcüğü başka cümledeyse iş yine yapılır.
+    'Bir görev listesi uygulaması yap. test/depo.test.js için 12 test yaz. README.md dosyasına nasıl açılacağını yaz.': 'code true backend',
+    'Giriş neden çalışmıyor? Düzelt.': 'code true backend',
+    'Sepet toplamını düzelt. Birim testi de ekle.': 'code true backend',
+    'Sepet sayfasına kupon alanı ekle. Mimariyi bozma, sonra kontrol et.': 'code true frontend',
+    'README dosyasına nasıl kurulacağını ekle': 'doc true docs',
+    'How does login work? Fix the button.': 'code true backend',
+    'Bu kod nasıl çalışıyor? Bir şey ekleme.': 'research false architect',
+    'Sipariş ekleme sayfası var. Kaydedince neden hata veriyor?': 'research false architect',
+    'Ekle düğmesi mavi. Neden kırmızı değil?': 'research false architect'
   }
   for (const [text, expected] of Object.entries(cases)) assert.equal(run(text), expected, text)
 })
@@ -66,6 +76,7 @@ test('büyük iş tam ekibi önerir, aşamalar sıralıdır', () => {
   const { route } = routeMessage('Yeni bir uygulamayı baştan sona geliştir.', options)
   assert.equal(route.complexity, 'complex')
   assert.deepEqual(route.steps.map(s => [s.stage, s.kind]), [[1, 'plan'], [1, 'plan'], [1, 'design'], [2, 'code'], [3, 'code'], [4, 'review'], [4, 'test']])
+  assert.deepEqual(routeMessage('@Codex yeni bir uygulamayı baştan sona geliştir.', options).route.steps.map(s => [s.kind, s.provider]), [['code', 'codex']], 'seçilen asistan ekiple değişmez')
 })
 
 test('skill seçimi: yalnız bilinen ad tanınır, yerleşik komut öndedir', () => {

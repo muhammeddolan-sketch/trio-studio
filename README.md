@@ -6,7 +6,7 @@ A Windows desktop app that puts Claude Code, OpenAI Codex and Google Antigravity
 
 The interface, code comments and internal docs are in Turkish. Names in the code are in English.
 
-![A finished task: the reply, the changed file and the undo button](docs/ekran.png)
+![A finished task: the reply, the new files and a test command waiting for approval](docs/ekran.png)
 
 ## What it does
 
@@ -15,14 +15,20 @@ The interface, code comments and internal docs are in Turkish. Names in the code
 - **Asks before running commands in your project.** A tool can only request a command. Checks such as tests run by themselves only if you approved them for that earlier.
 - **Uses your skills and MCP servers in all three tools.** Trio lists the ones set up in Claude Code, Codex and Antigravity, including those from Claude Code and Antigravity plugins. Pick a skill with `/name`, or let Claude and Codex choose from the ones you switch on. Trio asks before each MCP call.
 - **Uses the services connected to your Claude account,** such as Gmail, Google Drive or Slack. Only Claude can call them, so a request that names one goes to Claude.
-- **Shows how much of your limits is left.** When a limit runs low, Trio moves to a cheaper model or another tool and tells you. You set the thresholds.
-- **Runs tasks in parallel.** It also keeps a memory for each project, finds the files related to a request, and has a terminal.
+- **Shows how much of your limits is left.** When a limit runs low, Trio moves to a cheaper model or another tool and tells you. You set the thresholds. If a limit runs out and no other tool can take over, the task waits until it resets.
+- **Runs tasks in parallel.** It also keeps a memory for each project and finds the files related to a request.
+- **Covers the work around the chat.** There is a code editor, a terminal, Git (review, commit, push) and a preview of your local site at desktop, tablet and phone sizes. You can send selected code, a console error or a picture of the page to a tool.
+- **Can write decisions and measurements to an Obsidian vault.** This follows the author's own vault, so yours needs an `AGENTS.md`, a `Bilgi/Kayıt.md` and a `Projeler` folder.
 
 ![Reviewing a change line by line](docs/fark.png)
 
+The app that Codex wrote in the first picture, open in the preview at phone size:
+
+![The preview, showing a small to-do app at phone width](docs/onizleme.png)
+
 ## Install
 
-You need 64-bit Windows 11 (Windows 10 should work but is untested) and at least one of [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli/) and [Antigravity CLI](https://antigravity.google/docs/cli/install), installed and signed in.
+You need 64-bit Windows 11 (Windows 10 should work but is untested) and at least one of [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli/) and [Antigravity CLI](https://antigravity.google/docs/cli/install), installed and signed in. The Git screen also needs [Git](https://git-scm.com).
 
 Download `Trio-Studio-Setup-<version>.exe` from the [latest release](https://github.com/muhammeddolan-sketch/trio-studio/releases/latest) and run it. It installs for your Windows account only and does not ask for administrator rights.
 
@@ -58,9 +64,11 @@ Trio looks for each tool in its default install folder, in `PATH` and in npm's g
 
 ## Status
 
-Version 0.6.0, a personal project. The automated tests drive the real app, but the tool replies in them are simulated. A smaller set runs the real tools against a simulated model. It checks skills and MCP calls, and that hooks and servers inside a project do not start by themselves. With the real models, only one small edit each has been tried so far. Teams, long tasks, running out of quota and calls to an account service such as Gmail have not.
+Version 0.7.0, a personal project. The automated tests drive the real app, but the tool replies in them are simulated. A smaller set runs the real tools against a simulated model. It checks skills, MCP calls and running out of a limit, and that hooks and servers inside a project do not start by themselves.
 
-Not built yet: Git, code editor, web preview and Obsidian screens, code signing, automatic updates. macOS and Linux are untested.
+With the real models, each of these has been tried once: a small edit per tool, a five-step team task that used all three, a small app written from scratch by Codex in under two minutes, and a question about an image to Claude and to Codex. Longer tasks and calls to an account service such as Gmail have not been tried.
+
+Not built yet: code signing, automatic updates. macOS and Linux are untested.
 
 ## Change it
 

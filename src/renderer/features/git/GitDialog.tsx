@@ -26,7 +26,7 @@ export function GitDialog() {
 
   const files = [...status?.files ?? []].sort((a, b) => Number(b.code === 'conflict') - Number(a.code === 'conflict') || Number(a.secret) - Number(b.secret) || a.path.localeCompare(b.path, 'tr'))
   const file = files.find(f => f.path === selected) ?? files[0]
-  const [diff] = useQuery(async () => (file && !file.secret ? { path: file.path, result: await call('git.diff', { projectId, path: file.path, from: file.from }).catch((e: Error) => e.message) } : null), [file?.path, status])
+  const [diff] = useQuery(async () => (file && !file.secret ? { path: file.path, result: await call('git.diff', { projectId, path: file.path }).catch((e: Error) => e.message) } : null), [file?.path, status])
   const [log] = useQuery(async () => (tab === 'history' ? await call('git.log', { projectId }) : null), [tab, status])
   const picked = files.filter(f => f.code !== 'conflict' && (marks[f.path] ?? !f.secret))
   const conflicts = files.filter(f => f.code === 'conflict').length

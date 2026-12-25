@@ -115,8 +115,15 @@ export class Workspace {
 
   /** Kopyayı tazeler ve verilen değişiklikleri geri yazar: yarım kalan bir adımın izleri silinir. */
   async restore(edits: { path: string; data: Buffer | null }[]) {
+    const { files } = this.#manifest
     await this.sync()
-    for (const edit of edits) await this.write(edit.path, edit.data)
+    for (const { path: rel, data } of edits) {
+      await this.write(rel, data)
+      // Düzenleme eski sürüme dayanır; yenisine dayanıyor görünürse kullanıcının araya giren değişikliği sorulmadan ezilir.
+      if (files[rel]) this.#manifest.files[rel] = files[rel]
+      else delete this.#manifest.files[rel]
+    }
+    this.#save()
   }
 
   /**

@@ -67,6 +67,29 @@ describe('hata durumları', { concurrency: 3 }, () => {
     await t.close()
   })
 
+  it('görev sürerken limit dolar: neden ve yenilenme saati yazar, "Şimdi dene" kotayı yeniden okur', async () => {
+    const t = await openApp()
+    const { page } = t
+    const state = (h: number, fail?: string) => fs.writeFileSync(path.join(t.dir, 'durum.json'), JSON.stringify({ quota: Object.fromEntries(['claude', 'codex', 'antigravity'].map(id => [id, { h, ...(id === 'antigravity' && { w: h }) }])), fail }))
+    await openProject(t)
+    state(0, 'quota')
+    await ask(t, 'Selam')
+    const waiting = page.locator('.task-toggle', { hasText: 'Kota bekliyor' })
+    await waiting.waitFor()
+    await page.getByText(/kotası dolu\. Yenilenme: /).waitFor()
+    await shot(t, 'limit')
+    const tried = calls(t).length
+    await page.getByRole('button', { name: 'Şimdi dene' }).click()
+    await page.getByText('Kota yeniden okunuyor').waitFor()
+    await page.getByText(/kotası dolu\. Yenilenme: /).waitFor()
+    assert.equal(calls(t).length, tried, 'dolu araca yeniden gidilmez')
+    state(100)
+    await page.getByRole('button', { name: 'Şimdi dene' }).click()
+    await page.locator('.task-toggle', { hasText: 'Başarılı' }).waitFor()
+    assert.deepEqual(t.errors, [])
+    await t.close()
+  })
+
   it('bozuk veritabanı: yedeğe dönülür, yedek de yoksa boş başlanır; bozuk dosya saklanır', async () => {
     const t = await openApp()
     const data = path.join(t.dir, 'veri/veri')

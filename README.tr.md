@@ -4,7 +4,7 @@
 
 Claude Code, OpenAI Codex ve Google Antigravity'yi tek sohbette toplayan Windows uygulaması. İsteğini yazarsın, Trio bir araç seçer. Araç projenin ayrı bir kopyasında çalışır, sonuç geri alma noktasıyla dosyalarına yazılır.
 
-![Biten görev: yanıt, değişen dosya ve geri alma düğmesi](docs/ekran.png)
+![Biten görev: yanıt, yeni dosyalar ve onay bekleyen test komutu](docs/ekran.png)
 
 ## Ne yapar
 
@@ -13,14 +13,20 @@ Claude Code, OpenAI Codex ve Google Antigravity'yi tek sohbette toplayan Windows
 - **Projende komut çalıştırmadan önce sorar.** Araç yalnızca komut isteyebilir. Test gibi denetimler, ancak önceden onayladıysan kendiliğinden çalışır.
 - **Skill'lerini ve MCP sunucularını üç araçta da kullanır.** Claude Code, Codex ve Antigravity'de kurulu olanları listeler; Claude Code ve Antigravity eklentilerinden gelenler de içindedir. Skill'i `/ad` ile seçersin veya açtıkların arasından Claude ve Codex seçer. Trio her MCP çağrısından önce sorar.
 - **Claude hesabına bağlı hizmetleri kullanır:** Gmail, Google Drive, Slack gibi. Bunları yalnızca Claude çağırabilir; adını yazdığın istek bu yüzden Claude'a gider.
-- **Limitlerinden ne kaldığını gösterir.** Limit azalınca daha ucuz modele veya başka araca geçer ve bunu söyler. Eşikleri sen belirlersin.
-- **Görevleri aynı anda yürütür.** Ayrıca her proje için hafıza tutar, istekle ilgili dosyaları bulur ve terminal içerir.
+- **Limitlerinden ne kaldığını gösterir.** Limit azalınca daha ucuz modele veya başka araca geçer ve bunu söyler. Eşikleri sen belirlersin. Limit dolar ve işi alacak başka araç kalmazsa görev, limit yenilenene kadar bekler.
+- **Görevleri aynı anda yürütür.** Ayrıca her proje için hafıza tutar ve istekle ilgili dosyaları bulur.
+- **Sohbetin çevresindeki işleri de kapsar.** Kod düzenleyici, terminal, Git (inceleme, commit, push) ve yerel sitenin masaüstü, tablet ve telefon boyutunda önizlemesi vardır. Seçtiğin kodu, bir konsol hatasını veya sayfanın görüntüsünü araca gönderebilirsin.
+- **Karar ve ölçümleri Obsidian kasasına yazabilir.** Yazarın kendi kasasının düzenine uyar; kasanda `AGENTS.md`, `Bilgi/Kayıt.md` ve `Projeler` klasörü bulunmalıdır.
 
 ![Değişikliği satır satır inceleme](docs/fark.png)
 
+İlk görselde Codex'in yazdığı uygulama, önizlemede telefon boyutunda:
+
+![Önizlemede telefon genişliğinde küçük bir görev listesi](docs/onizleme.png)
+
 ## Kur
 
-64 bit Windows 11 gerekir; Windows 10'da çalışması beklenir ama denenmedi. [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli/) ve [Antigravity CLI](https://antigravity.google/docs/cli/install) araçlarından en az biri kurulu ve oturumu açık olmalı.
+64 bit Windows 11 gerekir; Windows 10'da çalışması beklenir ama denenmedi. [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli/) ve [Antigravity CLI](https://antigravity.google/docs/cli/install) araçlarından en az biri kurulu ve oturumu açık olmalı. Git ekranı için ayrıca [Git](https://git-scm.com) gerekir.
 
 [Son sürümden](https://github.com/muhammeddolan-sketch/trio-studio/releases/latest) `Trio-Studio-Setup-<sürüm>.exe` dosyasını indir ve çalıştır. Yalnızca senin Windows hesabına kurulur, yönetici izni istemez.
 
@@ -56,9 +62,11 @@ Trio araçları kendi kurulum klasörlerinde, `PATH` içinde ve npm'in genel kla
 
 ## Durum
 
-Sürüm 0.6.0, kişisel bir proje. Otomatik testler gerçek uygulamayı kullanır, ama araç yanıtları benzetilmiştir. Daha küçük bir test grubu gerçek araçları benzetilmiş modelle çalıştırır. Skill'leri, MCP çağrılarını ve projedeki kanca ve sunucuların kendiliğinden çalışmadığını sınar. Gerçek modellerle şimdiye kadar yalnızca birer küçük değişiklik denendi. Ekip, uzun görev, limitin dolması ve Gmail gibi bir hesap hizmetinin çağrılması denenmedi.
+Sürüm 0.7.0, kişisel bir proje. Otomatik testler gerçek uygulamayı kullanır, ama araç yanıtları benzetilmiştir. Daha küçük bir test grubu gerçek araçları benzetilmiş modelle çalıştırır. Skill'leri, MCP çağrılarını, limitin dolmasını ve projedeki kanca ve sunucuların kendiliğinden çalışmadığını sınar.
 
-Henüz olmayanlar: Git, kod düzenleyici, web önizleme ve Obsidian ekranları, kod imzası, kendiliğinden güncelleme. macOS ve Linux'ta denenmedi.
+Gerçek modellerle şunlar birer kez denendi: her araçla küçük bir değişiklik, üç aracın birlikte çalıştığı beş adımlı ekip görevi, Codex'in iki dakikadan kısa sürede sıfırdan yazdığı küçük bir uygulama, Claude'a ve Codex'e görsel sorma. Daha uzun görevler ve Gmail gibi bir hesap hizmetinin çağrılması denenmedi.
+
+Henüz olmayanlar: kod imzası, kendiliğinden güncelleme. macOS ve Linux'ta denenmedi.
 
 ## Değiştir
 

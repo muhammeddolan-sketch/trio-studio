@@ -154,7 +154,7 @@ async function online() {
   return Promise.any(['api.anthropic.com', 'chatgpt.com', 'www.googleapis.com'].map(host => session.defaultSession.resolveHost(host))).then(() => true, () => false)
 }
 
-async function quit(relaunch = false) {
+async function quit(restart?: () => void) {
   if (quitting) return
   const running = studio.settings.get('general.confirmClose') ? studio.engine.runningCount() : 0
   if ((running || unsaved) && window) {
@@ -165,7 +165,7 @@ async function quit(relaunch = false) {
     })
     if (response === 0) return
   }
-  if (relaunch) app.relaunch()
+  if (restart) { restart(); app.relaunch() }
   quitting = true
   // Kapanırken geç gelen hata Electron'un hata penceresini açıp süreci arkada asılı bırakmasın.
   process.on('uncaughtException', error => console.error('Kapanırken:', error))
@@ -227,7 +227,7 @@ else {
       openExternal: url => { void shell.openExternal(url) },
       capture: () => capture(),
       info: () => ({ version: app.getVersion(), electron: process.versions.electron, node: process.versions.node, packaged: app.isPackaged }),
-      restart: () => void quit(true),
+      restart: quit,
       unsaved: count => { unsaved = count }
     })
     const reply = async (event: IpcMainInvokeEvent, run: () => unknown) => {

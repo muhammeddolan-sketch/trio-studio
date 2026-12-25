@@ -178,7 +178,8 @@ export class Providers {
         emit(event)
       })
     } catch (error) {
-      if (error instanceof ProviderError && error.code === 'quota') void this.refreshQuota(id, 0)
+      // Beklenir: motor, kalan kotaya ve yenilenme saatine hemen bakıp öbür asistana geçer veya görevi bekletir.
+      if (error instanceof ProviderError && error.code === 'quota' && !this.#quota.get(id)!.rows.some(r => r.left === 0)) await this.refreshQuota(id, 0)
       if (!request.signal.aborted && !await this.#online()) throw new ProviderError('offline', offline)
       throw error
     }
