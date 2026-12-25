@@ -75,6 +75,60 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
     assert.equal(readText(s.root, 'src/login.js'), 'eski')
   })
 
+  it('eşzamanlı adımlardan biri düşünce öbürünün sonucu saklanır, arkada çalışan kalmaz', async () => {
+    const s = await studio(base)
+    const team = s.agents.teams().find(t => t.name === 'Araştırma')!.id
+    const { id } = s.send('oturum yapısını araştır [hata:claude:unknown] [bekle:antigravity:900] [bekle:codex:900]', { teamId: team })
+    const task = await s.wait(id)
+    assert.equal(task.status, 'failed')
+    assert.deepEqual(task.steps.map(x => x.status).sort(), ['failed', 'succeeded'], 'görev, son adım bitince sonuçlanır')
+    const before = s.calls().length
+    s.engine.retry(id)
+    await s.wait(id)
+    assert.equal(s.calls().length, before + 1, 'yalnız düşen adım yinelenir')
+  })
+
+  it('internet yokken araç hiç başlatılmaz; bağlanınca kaldığı yerden sürer', async () => {
+    const s = await studio(base)
+    s.internet.on = false
+    const { id } = s.send('sunucu dosyasını düzelt [yaz:src/login.js=yeni]')
+    const waiting = await s.wait(id)
+    assert.equal(waiting.status, 'paused')
+    assert.match(waiting.note!, /İnternet bağlantısı yok/)
+    assert.equal(s.calls().length, 0)
+    s.internet.on = true
+    s.engine.resume(id)
+    assert.equal((await s.wait(id, 'succeeded', 'failed')).status, 'succeeded')
+    assert.equal(readText(s.root, 'src/login.js'), 'yeni')
+  })
+
+  it('görev sürerken kopan internet: araç ne derse desin görev duraklar, biten adımlar kalır', async () => {
+    const s = await studio(base)
+    const { id } = s.send('@ekip butonu düzelt [yaz:src/button.css=.btn{color:red}] [bekle:300]')
+    while (!s.engine.get(id).steps.some(x => x.kind === 'code' && x.status === 'running')) await sleep(10)
+    const done = s.engine.get(id).steps.filter(x => x.status === 'succeeded').length
+    // Bağlantı kopunca araç internetten değil oturumdan yakınır.
+    s.internet.on = false
+    fs.writeFileSync(path.join(s.dir, 'durum.json'), JSON.stringify({ fail: 'auth' }))
+    const waiting = await s.wait(id, 'paused', 'failed', 'succeeded')
+    assert.equal(waiting.status, 'paused', waiting.error ?? '')
+    assert.ok(done > 0 && waiting.steps.filter(x => x.status === 'succeeded').length >= done)
+    assert.equal(readText(s.root, 'src/button.css'), '.btn{}', 'projeye yarım iş yazılmaz')
+    s.internet.on = true
+    fs.writeFileSync(path.join(s.dir, 'durum.json'), '{}')
+    s.engine.resume(id)
+    assert.equal((await s.wait(id, 'succeeded', 'failed')).status, 'succeeded')
+    assert.match(readText(s.root, 'src/button.css'), /red/)
+  })
+
+  it('internet yokken kota göstergesi aracın teknik hatasını değil nedeni yazar', async () => {
+    const s = await studio(base)
+    s.internet.on = false
+    fs.writeFileSync(path.join(s.dir, 'durum.json'), 'bozuk')
+    await s.providers.refreshQuota('antigravity', 0)
+    assert.equal(s.providers.quotas().find(q => q.provider === 'antigravity')!.error, 'İnternet bağlantısı yok.')
+  })
+
   it('silme onay ister; ret dosyayı korur, onay siler', async () => {
     const s = await studio(base)
     const first = await s.wait(s.send('kodu temizle [sil:src/login.js] [yaz:a.txt=1]').id)

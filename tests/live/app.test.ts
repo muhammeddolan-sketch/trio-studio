@@ -27,7 +27,7 @@ const tasks = () => t.page.evaluate(async () => {
 const shot = (name: string) => process.env.TRIO_SHOTS ? t.page.screenshot({ path: path.join(process.env.TRIO_SHOTS, `canli-${name}.png`) }) : null
 
 before(async () => {
-  t = await openApp({ 'src/topla.js': sum }, true)
+  t = await openApp({ 'src/topla.js': sum }, { live: true })
   for (const { file } of Object.values(jobs)) original[file] = read(file)
   await openProject(t)
   for (const { text } of chosen.map(id => jobs[id])) {

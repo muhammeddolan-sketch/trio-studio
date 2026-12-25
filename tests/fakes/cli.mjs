@@ -137,14 +137,16 @@ if (args[0] === 'app-server') {
     out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: m, is_error: behavior !== 'allow', content }] } })
     say.push(content)
   }
-  const fail = mark('hata').map(m => m.split(':')).find(([p]) => p === provider)?.[1]
   say.push(...mark('metin'))
   if (provider === 'claude') { out({ type: 'stream_event', event: { delta: { type: 'text_delta', text: 'Yarım ' } } }) }
-  for (const ms of mark('bekle')) await sleep(Number(ms))
+  // [bekle:500] hepsini, [bekle:claude:500] yalnız o aracı bekletir.
+  for (const m of mark('bekle').map(m => m.split(':'))) if (m.length === 1 || m[0] === provider) await sleep(Number(m.at(-1)))
   for (const c of mark('istek')) say.push('```trio-istek\n' + JSON.stringify({ komut: c, neden: 'Gerekli' }) + '\n```')
   for (const c of mark('hafiza')) say.push('```trio-hafiza\n' + JSON.stringify({ tur: 'karar', metin: c }) + '\n```')
   if (review) say.push(request.includes('[duzelt]') ? 'Hata var\nTRIO-SONUÇ: DÜZELT' : 'TRIO-SONUÇ: ONAY')
   const text = say.join('\n\n')
+  // Durum dosyasındaki "fail" görev sürerken de değişebilir: bağlantının yarıda kopması böyle benzetilir.
+  const fail = JSON.parse(fs.readFileSync(stateFile, 'utf8')).fail ?? mark('hata').map(m => m.split(':')).find(([p]) => p === provider)?.[1]
   const messages = { quota: "You've hit your usage limit", auth: 'Not logged in', network: 'fetch failed ENOTFOUND', unknown: 'beklenmeyen' }
 
   if (provider === 'claude') {

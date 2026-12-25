@@ -149,6 +149,12 @@ function createWindow() {
 
 function send(event: AppEvent) { if (window && !window.isDestroyed()) window.webContents.send('trio:event', event) }
 
+/** Vekil sunucu varsa adresi o çözer. Yoksa üç adresten biri bile bulunamıyorsa internet yoktur. */
+async function online() {
+  if (Object.entries(process.env).some(([key, value]) => value && /^(https?|all)_proxy$/i.test(key)) || await session.defaultSession.resolveProxy('https://chatgpt.com') !== 'DIRECT') return true
+  return Promise.any(['api.anthropic.com', 'chatgpt.com', 'www.googleapis.com'].map(host => session.defaultSession.resolveHost(host))).then(() => true, () => false)
+}
+
 async function quit() {
   if (quitting) return
   const running = studio.engine.runningCount()
@@ -184,7 +190,7 @@ else {
       studio = createStudio({
         dir, indexWorker: pathToFileURL(path.join(here, 'indexWorker.js')), trash: file => shell.trashItem(file),
         seal: { encrypt: text => safeStorage.encryptString(text), decrypt: data => safeStorage.decryptString(data) },
-        fakeCli: testCli ? JSON.parse(testCli) : null, home: testCli ? path.join(testDir, 'ev') : undefined,
+        fakeCli: testCli ? JSON.parse(testCli) : null, home: testCli ? path.join(testDir, 'ev') : undefined, online,
         notify: (title, body, projectId) => {
           // isSupported() Başlat menüsüne bu exe'yi gösteren kısayol yazar; test buna hiç uğramaz.
           if (testDir || window?.isFocused() || !Notification.isSupported()) return

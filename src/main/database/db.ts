@@ -102,7 +102,8 @@ function healthy(file: string) {
 export interface OpenResult {
   db: Db
   corruptFile: string | null
-  restoredFrom: string | null
+  /** Dönülen yedeğin alındığı an. */
+  restoredAt: number | null
 }
 
 /** Bozuk dosyayı kenara alır, en yeni sağlam yedekten döner. Bozuk dosya silinmez. */
@@ -110,7 +111,7 @@ export function openDatabase(dir: string): OpenResult {
   fs.mkdirSync(dir, { recursive: true })
   const file = path.join(dir, 'trio.db')
   let corruptFile: string | null = null
-  let restoredFrom: string | null = null
+  let restoredAt: number | null = null
   if (fs.existsSync(file) && !healthy(file)) {
     corruptFile = path.join(dir, `trio-bozuk-${stamp()}.db`)
     fs.renameSync(file, corruptFile)
@@ -118,7 +119,7 @@ export function openDatabase(dir: string): OpenResult {
     const good = listBackups(dir).find(b => healthy(b.file))
     if (good) {
       fs.copyFileSync(good.file, file)
-      restoredFrom = good.file
+      restoredAt = fs.statSync(good.file).mtimeMs
     }
   }
   const db = new Db(file)
@@ -139,5 +140,5 @@ export function openDatabase(dir: string): OpenResult {
       db.raw.exec(`PRAGMA user_version=${migration.version}`)
     })
   }
-  return { db, corruptFile, restoredFrom }
+  return { db, corruptFile, restoredAt }
 }

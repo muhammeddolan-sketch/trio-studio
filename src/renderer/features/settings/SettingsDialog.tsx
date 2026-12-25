@@ -57,6 +57,7 @@ function NumberField({ label, value, min, max, unit, onSave }: { label: string; 
   return <span className="number"><Input inputMode="numeric" aria-label={label} value={text} onChange={e => setText(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === 'Enter') commit() }} />{unit && <small>{unit}</small>}</span>
 }
 
+const guides: Record<ProviderId, string> = { claude: 'https://code.claude.com/docs/en/setup', codex: 'https://developers.openai.com/codex/cli/', antigravity: 'https://antigravity.google/docs/cli/install' }
 function ProvidersPage() {
   const providers = app.use(s => s.providers)
   const settings = app.use(s => s.settings)
@@ -65,7 +66,7 @@ function ProvidersPage() {
   return <>
     <p className="faint">Trio, bilgisayarında kurulu resmi araçları ve onların açık oturumunu kullanır. Oturum bilgisi okunmaz.</p>
     {providerIds.map(id => { const p = providers.find(x => x.id === id); return p && <section key={id} className="provider">
-      <header><ProviderMark id={id} /><b>{p.name}</b><small className="grow">{p.installed ? p.version ?? 'kurulu' : 'kurulu değil'}</small><Switch label={`${p.name} kullanılsın`} checked={settings[`providers.${id}.enabled`]} onChange={v => saveSetting(`providers.${id}.enabled`, v)} /></header>
+      <header><ProviderMark id={id} /><b>{p.name}</b><small className="grow">{p.installed ? p.version ?? 'kurulu' : <>bulunamadı · <button type="button" className="link" onClick={() => attempt(() => call('app.external', { url: guides[id] }))}>Nasıl kurulur</button></>}</small><Switch label={`${p.name} kullanılsın`} checked={settings[`providers.${id}.enabled`]} onChange={v => saveSetting(`providers.${id}.enabled`, v)} /></header>
       <ModelRow id={id} kind="model" label="Varsayılan model" /><ModelRow id={id} kind="economy" label="Ekonomik model" /><PathRow id={id} found={p.path} />
     </section> })}
     <FieldRow field={{ key: 'providers.apiKeys', label: 'Ortamdaki API anahtarlarını kullan', hint: 'Kapalıyken istek açık oturumundan yürür. Açarsan kullanım API hesabına yazılabilir', type: 'switch' }} />
@@ -83,7 +84,7 @@ function PathRow({ id, found }: { id: ProviderId; found: string | null }) {
   const saved = app.use(s => s.settings[`providers.${id}.path`])
   const [text, setText] = useState(saved ?? '')
   const commit = async () => { if ((text.trim() || null) === saved) return; await saveSetting(`providers.${id}.path`, text.trim() || null); await attempt(async () => { await call('providers.discover') }) }
-  return <div className="setting"><span>Program yolu</span><Input className="path-input" value={text} placeholder={found ?? 'Kendiliğinden bulunur'} aria-label="Program yolu" onChange={e => setText(e.target.value)} onBlur={commit} /></div>
+  return <div className="setting"><span>Program yolu{saved && !found && <small className="error-text">Bu yolda dosya yok</small>}</span><Input className="path-input" value={text} placeholder={found ?? 'Kendiliğinden bulunur'} aria-label="Program yolu" onChange={e => setText(e.target.value)} onBlur={commit} /></div>
 }
 
 const skillSources = { claude: 'Claude', agents: 'Ortak (.agents)', codex: 'Codex', gemini: 'Antigravity', project: 'Bu proje', plugin: 'Eklenti' }

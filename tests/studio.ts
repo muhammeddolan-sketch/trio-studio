@@ -24,7 +24,8 @@ export async function studio(files: Record<string, string | Buffer> = {}, quota:
   setQuota(quota)
   const agents = new Agents(c.db, c.bus)
   const permissions = new Permissions(c.db, c.bus, c.settings)
-  const providers = new Providers(c.db, c.bus, c.settings, { file: process.execPath, prefix: cli ?? [fakeCli, stateFile] })
+  const internet = { on: true }
+  const providers = new Providers(c.db, c.bus, c.settings, { file: process.execPath, prefix: cli ?? [fakeCli, stateFile] }, async () => internet.on)
   const workspaces = new Workspaces(path.join(c.dir, 'calisma'))
   const indexer = new Indexer({ dir: path.join(c.dir, 'dizin'), bus: c.bus, projects: c.projects, settings: c.settings, worker: new URL('../src/main/indexing/worker.ts', import.meta.url) })
   const processes = new Processes(c.bus)
@@ -59,5 +60,5 @@ export async function studio(files: Record<string, string | Buffer> = {}, quota:
   }
   const calls = () => (fs.existsSync(stateFile + '.log') ? fs.readFileSync(stateFile + '.log', 'utf8').split('\n').slice(0, -1).map(l => JSON.parse(l)) : [])
   const reply = (task: Task) => c.conversations.message(task.replyId)
-  return { ...c, agents, permissions, providers, skills, mcp, makeMcp, accountFile, workspaces, indexer, processes, engine, make, send, wait, calls, reply, setQuota, notes }
+  return { ...c, agents, permissions, providers, skills, mcp, makeMcp, accountFile, workspaces, indexer, processes, engine, make, send, wait, calls, reply, setQuota, notes, internet }
 }

@@ -1,3 +1,4 @@
+import { homedir } from 'node:os'
 import path from 'node:path'
 import type { Writable } from 'node:stream'
 import type { QuotaRow, ToolAction, Usage } from '../../shared/types/domain.ts'
@@ -144,7 +145,7 @@ export function parseClaudeUsage(text: string, now = new Date()): QuotaRow[] {
 export const claude: Adapter = {
   id: 'claude',
   files: true,
-  defaultPath: () => path.join(process.env.APPDATA ?? '', 'npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe'),
+  defaultPath: () => path.join(homedir(), '.local/bin/claude.exe'),
   run(command, req, emit) {
     const tools = { none: '', read: 'Read,Glob,Grep', write: 'Read,Glob,Grep,Edit,Write' }[req.images.length && req.access === 'none' ? 'read' : req.access]
     const { servers = [], connectors = [] } = req.mcp ?? {}

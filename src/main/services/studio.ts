@@ -30,6 +30,8 @@ export interface StudioOptions {
   indexWorker: URL
   trash: (file: string) => Promise<void>
   notify: (title: string, body: string, projectId: string) => void
+  /** İnternet var mı? Verilmezse var sayılır. */
+  online?: () => Promise<boolean>
   seal: Seal
   /** Yalnız testlerde: üç aracın yerine geçen betik. */
   fakeCli?: Command | null
@@ -41,7 +43,7 @@ export interface StudioOptions {
 export function createStudio(options: StudioOptions) {
   const { dir } = options
   const at = (...parts: string[]) => path.join(dir, ...parts)
-  const { db, corruptFile, restoredFrom } = openDatabase(dir)
+  const { db, corruptFile, restoredAt } = openDatabase(dir)
   const bus = new Bus()
   const settings = new SettingsService(db, bus)
   const projects = new Projects(db, bus)
@@ -51,7 +53,7 @@ export function createStudio(options: StudioOptions) {
   const permissions = new Permissions(db, bus, settings)
   const checkpoints = new Checkpoints(db, bus, projects, at('surumler'))
   const files = new Files(projects, checkpoints, bus, options.trash)
-  const providers = new Providers(db, bus, settings, options.fakeCli ?? null)
+  const providers = new Providers(db, bus, settings, options.fakeCli ?? null, options.online)
   const indexer = new Indexer({ dir: at('dizin'), bus, projects, settings, worker: options.indexWorker })
   const workspaces = new Workspaces(at('calisma'))
   const processes = new Processes(bus)
@@ -66,10 +68,11 @@ export function createStudio(options: StudioOptions) {
     attachmentPath: a => attachments.path(a), notes: (project, text) => obsidian.context(project, text),
     finished: (_task: Task, _checkpoints: Checkpoint[]) => {}, notify: options.notify, emptyDir: at('bos')
   })
+  let hourly: NodeJS.Timeout | undefined
 
   return {
     dir, db, bus, settings, projects, conversations, memory, agents, permissions, checkpoints, files, providers, indexer, processes, terminals, attachments, obsidian, engine, workspaces, skills, mcp,
-    corruptFile, restoredFrom,
+    corruptFile, restoredAt,
 
     start() {
       const recovered = checkpoints.recover()
@@ -77,6 +80,9 @@ export function createStudio(options: StudioOptions) {
       engine.start()
       providers.start()
       void this.maintain()
+      // Günlerce açık kalan uygulamada da yedek bir günden eski olmasın.
+      hourly = setInterval(() => void this.maintain(), 3_600_000)
+      hourly.unref()
       return recovered
     },
 
@@ -99,6 +105,7 @@ export function createStudio(options: StudioOptions) {
     },
 
     async stop() {
+      clearInterval(hourly)
       await engine.stop()
       mcp.stop()
       providers.stop()

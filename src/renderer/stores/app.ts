@@ -2,7 +2,7 @@ import type { Settings, SettingKey } from '../../shared/constants/settings.ts'
 import type { Agent, AppEvent, Approval, Attachment, Checkpoint, Conversation, IndexStatus, Message, ProcessInfo, Project, ProviderId, ProviderInfo, QuotaState, Task, TaskEvent, Team } from '../../shared/types/domain.ts'
 import { attempt, confirm, prompt, toast } from '../components/ui.tsx'
 import { call, dropFiles, onEvent } from '../lib/api.ts'
-import { activeStatuses } from '../lib/format.ts'
+import { activeStatuses, dateTime } from '../lib/format.ts'
 import { createStore } from './store.ts'
 
 export interface Draft {
@@ -307,7 +307,11 @@ export async function boot() {
   const last = settings['general.openLast'] && projects.find(p => p.id === settings['ui.lastProject'] && !p.archivedAt)
   if (last) await openProject(last.id)
   set({ ready: true })
-  if (info.restoredFrom) toast(`Veritabanı bozuktu, yedekten dönüldü: ${info.restoredFrom}`, 'error')
-  else if (info.corruptFile) toast('Veritabanı bozuktu ve yedek bulunamadı. Bozuk dosya saklandı, boş başlandı.', 'error')
+  // Kayıp verinin haberi birkaç saniyede kaybolan bildirimde durmaz.
+  if (info.corruptFile) void confirm({
+    title: info.restoredAt ? 'Veritabanı bozuktu, yedeğe dönüldü' : 'Veritabanı bozuktu, boş başlandı',
+    text: `${info.restoredAt ? `${dateTime(info.restoredAt)} yedeği açıldı, sonraki sohbet ve ayarlar eksik olabilir.` : 'Sağlam yedek bulunamadı. Sohbetler ve ayarlar boş.'} Bozuk dosya veri klasöründe duruyor, proje dosyalarına dokunulmadı.`,
+    action: 'Klasörü aç', cancel: 'Kapat'
+  }).then(open => { if (open) void attempt(() => call('storage.open')) })
   addEventListener('beforeunload', () => void flushDraft())
 }

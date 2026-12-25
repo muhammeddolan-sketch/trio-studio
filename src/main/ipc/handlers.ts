@@ -56,7 +56,7 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
   const pushes = new Set<string>()
 
   return {
-    'app.info': h(s.none(), () => ({ ...desktop.info(), dir: studio.dir, restoredFrom: studio.restoredFrom, corruptFile: studio.corruptFile })),
+    'app.info': h(s.none(), () => ({ ...desktop.info(), dir: studio.dir, corruptFile: studio.corruptFile, restoredAt: studio.restoredAt })),
     'app.external': h(s.object({ url: s.string(2000, 8) }), ({ url }) => {
       if (!/^https?:\/\//i.test(url)) throw new Error('Yalnızca web adresi açılabilir.')
       desktop.openExternal(url)

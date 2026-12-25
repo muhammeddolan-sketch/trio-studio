@@ -1,9 +1,7 @@
 // Gerçek aracı açar, modelini bu bilgisayardaki sahte uç noktaya çevirir: kota harcanmaz, oturum bilgisi okunmaz.
 // Kullanım: node wrapper.mjs <model adresi> <geçici klasör> <claude|codex|antigravity> …araç argümanları
 import { spawn } from 'node:child_process'
-import { antigravity } from '../../src/main/providers/antigravity.ts'
-import { claude } from '../../src/main/providers/claude.ts'
-import { codex } from '../../src/main/providers/codex.ts'
+import { locate } from '../../src/main/providers/registry.ts'
 
 const [url, dir, id, ...args] = process.argv.slice(2)
 // Sürüm, model ve kota sorguları gerçek hesaba gider; burada yalnız görev çalıştırılır.
@@ -22,5 +20,6 @@ if (id === 'antigravity') {
   const settings = args.indexOf('--settings') + 1
   args[settings] = JSON.stringify({ ...JSON.parse(args[settings]), modelProvider: 'gemini' })
 }
-const child = spawn({ claude, codex, antigravity }[id].defaultPath(), args, { stdio: 'inherit', env: { ...process.env, ...env }, windowsHide: true })
+const { file, prefix } = locate(id)
+const child = spawn(file, [...prefix, ...args], { stdio: 'inherit', env: { ...process.env, ...env }, windowsHide: true })
 child.on('exit', code => process.exit(code ?? 1))

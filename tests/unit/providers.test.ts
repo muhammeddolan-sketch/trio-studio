@@ -86,13 +86,27 @@ test('süreç: iptal, süre aşımı ve olmayan araç', async () => {
 
 test('bilinen yerde olmayan araç PATH üzerinden bulunur', () => {
   const t = core()
-  const old = { LOCALAPPDATA: process.env.LOCALAPPDATA, PATH: process.env.PATH }
+  const old = { LOCALAPPDATA: process.env.LOCALAPPDATA, APPDATA: process.env.APPDATA, PATH: process.env.PATH }
   try {
-    process.env.LOCALAPPDATA = path.join(t.dir, 'yok')
+    process.env.LOCALAPPDATA = process.env.APPDATA = path.join(t.dir, 'yok')
     const providers = new Providers(t.db, t.bus, t.settings)
     process.env.PATH = [path.join(t.dir, 'bos'), t.dir].join(path.delimiter)
     assert.equal(providers.command('antigravity'), null)
     fs.writeFileSync(path.join(t.dir, 'agy.exe'), '')
     assert.equal(providers.command('antigravity')!.file, path.join(t.dir, 'agy.exe'))
+    // npm kurulumu: exe yok, .cmd sarmalayıcısı var. Sarmalayıcı kabuksuz açılamaz; gösterdiği dosya açılır.
+    assert.equal(providers.command('codex'), null)
+    const script = path.join(t.dir, 'node_modules', '@openai', 'codex', 'bin', 'codex.js')
+    const wrapper = '@ECHO off\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n)\r\n"%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n'
+    fs.writeFileSync(path.join(t.dir, 'codex.cmd'), wrapper)
+    assert.equal(providers.command('codex'), null, 'kaldırılmış paketin sarmalayıcısı kurulu sayılmaz')
+    fs.mkdirSync(path.dirname(script), { recursive: true })
+    fs.writeFileSync(script, '')
+    assert.deepEqual(providers.command('codex'), { file: 'node', prefix: [script], apiKeys: false })
+    assert.equal(providers.list().find(p => p.id === 'codex')!.path, script)
+    t.settings.set('providers.codex.path', path.join(t.dir, 'codex.cmd'))
+    assert.deepEqual(providers.command('codex'), { file: 'node', prefix: [script], apiKeys: false }, 'elle yazılan .cmd de açılır')
+    t.settings.set('providers.codex.path', path.join(t.dir, 'yok.exe'))
+    assert.equal(providers.command('codex'), null, 'elle yazılan yol yanlışsa başka kuruluma kayılmaz')
   } finally { Object.assign(process.env, old) }
 })

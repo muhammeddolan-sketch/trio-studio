@@ -9,8 +9,16 @@ const exe = process.env.TRIO_EXE
 
 export interface TestApp { app: ElectronApplication; page: Page; dir: string; project: string; errors: string[]; open: () => Promise<void>; restart: () => Promise<void>; close: () => Promise<void> }
 
+interface Options {
+  /** Bilgisayardaki gerçek araçlar kullanılır. */
+  live?: boolean
+  env?: Record<string, string>
+  /** Alan adlarının çözümü (Chromium kuralı). Testler internete bağlı kalmasın diye hepsi bu bilgisayara gider. */
+  hosts?: string
+}
+
 /** Uygulamayı geçici veri klasörü, geçici proje ve sahte araçlarla açar. Araç yanıtları benzetilmiştir. */
-export async function openApp(files: Record<string, string> = {}, live = false): Promise<TestApp> {
+export async function openApp(files: Record<string, string> = {}, { live, env: extra, hosts = live ? undefined : 'MAP * 127.0.0.1' }: Options = {}): Promise<TestApp> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'trio-e2e-'))
   const project = path.join(dir, 'Deneme Projesi')
   const write = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(project, rel)), { recursive: true }); fs.writeFileSync(path.join(project, rel), text) }
@@ -25,7 +33,7 @@ export async function openApp(files: Record<string, string> = {}, live = false):
   const errors: string[] = []
   const launch = async () => {
     const env = Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && k !== 'ELECTRON_RUN_AS_NODE')) as Record<string, string>
-    const app = await _electron.launch({ ...(exe ? { executablePath: exe } : { args: [root] }), cwd: root, env: { ...env, TRIO_USER_DATA: path.join(dir, 'veri'), ...(live ? {} : { TRIO_TEST_CLI: JSON.stringify({ file: 'node', prefix: [path.join(root, 'tests/fakes/cli.mjs'), state] }) }) } })
+    const app = await _electron.launch({ ...(exe && { executablePath: exe }), args: [...(exe ? [] : [root]), ...(hosts ? [`--host-resolver-rules=${hosts}`] : [])], cwd: root, env: { ...env, ...extra, TRIO_USER_DATA: path.join(dir, 'veri'), ...(live ? {} : { TRIO_TEST_CLI: JSON.stringify({ file: 'node', prefix: [path.join(root, 'tests/fakes/cli.mjs'), state] }) }) } })
     // Görev sürerken kapanış onay sorar; yanıtsız kalırsa test asılı kalır. Yanıt: Durdur ve kapat.
     await app.evaluate(({ dialog }, folder) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })

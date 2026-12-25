@@ -3,9 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { antigravity } from '../../src/main/providers/antigravity.ts'
-import { claude } from '../../src/main/providers/claude.ts'
-import { codex } from '../../src/main/providers/codex.ts'
+import { locate } from '../../src/main/providers/registry.ts'
 import { closers, tempDir, writeFiles } from '../helpers.ts'
 import { studio } from '../studio.ts'
 import { fakeModel, toolNames, type Reply } from './model.ts'
@@ -18,7 +16,7 @@ const node = slash(process.execPath)
 const done = (reply: string) => /SONUÇ (.*)/s.exec(reply)?.[1]
 
 // "linked": Claude hesabından bir bağlantı açıkken araç başka bayraklarla çalışır. Sahte modelle hesap açılmaz; bağlantı kopuk görünür, gerisi aynı kalmalı.
-for (const { id, defaultPath, linked } of [{ ...claude, linked: false }, { ...claude, linked: true }, { ...codex, linked: false }, { ...antigravity, linked: false }]) describe(`gerçek ${id}${linked ? ', hesap bağlantısı açık' : ''}, sahte model`, { skip: fs.existsSync(defaultPath()) ? false : 'kurulu değil', concurrency: 4 }, () => {
+for (const { id, linked } of [{ id: 'claude', linked: false }, { id: 'claude', linked: true }, { id: 'codex', linked: false }, { id: 'antigravity', linked: false }] as const) describe(`gerçek ${id}${linked ? ', hesap bağlantısı açık' : ''}, sahte model`, { skip: locate(id) ? false : 'kurulu değil', concurrency: 4 }, () => {
   type Step = (tools: string[]) => Reply
   /** `steps`: modelin sırayla vereceği yanıtlar. Sonraki istekte aracın döndürdüğünü "SONUÇ …" diye geri yazar. */
   async function open(files: Record<string, string>, steps: Step[] = [() => ({ text: 'tamam' })]) {

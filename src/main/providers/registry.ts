@@ -13,18 +13,35 @@ import { ProviderError, type Adapter, type Command, type Plugin, type RunEvent, 
 
 const adapters: Record<ProviderId, Adapter> = { claude, codex, antigravity }
 
-/** Bilinen kurulum yerinde yoksa PATH'e bakar. npm'in .cmd sarmalayıcısı kabuk istediği için aranmaz. */
-function locate(id: ProviderId) {
-  const known = adapters[id].defaultPath()
-  const dirs = fs.existsSync(known) ? [] : (process.env.PATH ?? '').split(path.delimiter)
-  return dirs.filter(Boolean).map(dir => path.join(dir, path.basename(known))).find(file => fs.existsSync(file)) ?? known
+/** npm'in .cmd sarmalayıcısı kabuk ister; içinde yazan dosya doğrudan açılır. */
+function unwrap(file: string): Command | null {
+  const target = fs.existsSync(file) && /"%dp0%\\(node_modules\\[^"]+)"/.exec(fs.readFileSync(file, 'utf8'))?.[1]
+  if (!target) return null
+  const script = path.join(path.dirname(file), target)
+  return !fs.existsSync(script) ? null : script.endsWith('.exe') ? { file: script, prefix: [] } : { file: 'node', prefix: [script] }
 }
+
+/** Resmi kurulum yerine, sonra PATH'e bakar. */
+export function locate(id: ProviderId): Command | null {
+  const known = adapters[id].defaultPath()
+  const name = path.basename(known, '.exe')
+  const dirs = [...(process.env.PATH ?? '').split(path.delimiter), path.join(process.env.APPDATA ?? '', 'npm')].filter(Boolean)
+  for (const file of [known, ...dirs.map(dir => path.join(dir, name + '.exe'))]) {
+    if (fs.existsSync(file)) return { file, prefix: [] }
+    const wrapped = unwrap(path.join(path.dirname(file), name + '.cmd'))
+    if (wrapped) return wrapped
+  }
+  return null
+}
+
+const offline = 'İnternet bağlantısı yok.'
 
 export class Providers {
   readonly #db: Db
   readonly #bus: Bus
   readonly #settings: SettingsService
   readonly #fake: Command | null
+  readonly #online: () => Promise<boolean>
   readonly #quota = new Map<ProviderId, QuotaState>()
   readonly #models = new Map<ProviderId, ModelInfo[]>()
   readonly #versions = new Map<ProviderId, string>()
@@ -33,11 +50,12 @@ export class Providers {
   knownPlugins: Plugin[] = []
   #timer: NodeJS.Timeout | undefined
 
-  constructor(db: Db, bus: Bus, settings: SettingsService, fake: Command | null = null) {
+  constructor(db: Db, bus: Bus, settings: SettingsService, fake: Command | null = null, online = async () => true) {
     this.#db = db
     this.#bus = bus
     this.#settings = settings
     this.#fake = fake
+    this.#online = online
     for (const id of providerIds) this.#quota.set(id, this.#restore(id))
   }
 
@@ -53,8 +71,9 @@ export class Providers {
   command(id: ProviderId): Command | null {
     const apiKeys = this.#settings.get('providers.apiKeys')
     if (this.#fake) return { file: this.#fake.file, prefix: [...this.#fake.prefix, id], apiKeys }
-    const file = this.#settings.get(`providers.${id}.path`) ?? locate(id)
-    return fs.existsSync(file) ? { file, prefix: [], apiKeys } : null
+    const file = this.#settings.get(`providers.${id}.path`)
+    const found = !file ? locate(id) : /\.cmd$/i.test(file) ? unwrap(file) : fs.existsSync(file) ? { file, prefix: [] } : null
+    return found && { ...found, apiKeys }
   }
 
   usable(id: ProviderId) { return this.#settings.get(`providers.${id}.enabled`) && !!this.command(id) }
@@ -82,7 +101,7 @@ export class Providers {
       const command = this.command(id)
       return {
         id, name: providerNames[id], installed: !!command, enabled: this.#settings.get(`providers.${id}.enabled`),
-        path: command?.file ?? null, version: this.#versions.get(id) ?? null, models: this.#models.get(id) ?? [], files: adapters[id].files
+        path: command && (command.prefix[0] ?? command.file), version: this.#versions.get(id) ?? null, models: this.#models.get(id) ?? [], files: adapters[id].files
       }
     })
   }
@@ -128,7 +147,7 @@ export class Providers {
         if (!rows.length || rows.some(r => !Number.isFinite(r.left) || r.left < 0 || r.left > 100)) throw new Error('Kota verisi okunamadı.')
         this.#store(id, rows)
       } catch (error) {
-        this.#setQuota({ ...current, status: 'error', error: (error as Error).message })
+        this.#setQuota({ ...current, status: 'error', error: await this.#online() ? (error as Error).message : offline })
       }
     }))
   }
@@ -147,6 +166,8 @@ export class Providers {
   async run(id: ProviderId, request: RunRequest, emit: (event: RunEvent) => void) {
     const command = this.command(id)
     if (!command) throw new ProviderError('missing', `${providerNames[id]} kurulu değil.`)
+    // Araçlar internet yokken 1-3 dakika dener, sonra "oturum açık değil" gibi başka bir neden söyler (2026-12-25 ölçümü).
+    if (!await this.#online()) throw new ProviderError('offline', offline)
     try {
       return await adapters[id].run(command, request, event => {
         // Araç çalışırken bildirdiği limit, ayrı bir sorgu harcamadan göstergeyi günceller.
@@ -158,6 +179,7 @@ export class Providers {
       })
     } catch (error) {
       if (error instanceof ProviderError && error.code === 'quota') void this.refreshQuota(id, 0)
+      if (!request.signal.aborted && !await this.#online()) throw new ProviderError('offline', offline)
       throw error
     }
   }

@@ -46,7 +46,7 @@ export interface RunResult {
   model: string | null
 }
 
-export type ErrorCode = 'missing' | 'auth' | 'quota' | 'network' | 'timeout' | 'cancelled' | 'output' | 'unknown'
+export type ErrorCode = 'missing' | 'auth' | 'quota' | 'network' | 'offline' | 'timeout' | 'cancelled' | 'output' | 'unknown'
 
 export class ProviderError extends Error {
   readonly code: ErrorCode

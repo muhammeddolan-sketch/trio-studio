@@ -347,7 +347,9 @@ export class Engine {
         if (run.pause) { keep = true; this.#pauseNow(run); return }
         this.#event(task.id, 'stage', { stage, total: stages.length, agents: steps.map(s => s.agentName) })
         const isWriter = (s: TaskStep) => run.task.route.write && writes({ agentId: s.agentId, kind: s.kind, stage }, this.#d.agents.list())
-        await Promise.all(steps.filter(s => !isWriter(s)).map(s => this.#execute(run, s, false)))
+        // Biri düşse de öbürleri beklenir: yoksa görev bitmiş görünürken arkada kota harcarlar, sonuçları da kaybolur.
+        const failed = (await Promise.allSettled(steps.filter(s => !isWriter(s)).map(s => this.#execute(run, s, false)))).find(r => r.status === 'rejected')
+        if (failed) throw failed.reason
         for (const s of steps.filter(isWriter)) await this.#execute(run, s, true)
       }
       if (run.pause) { keep = true; this.#pauseNow(run); return }
@@ -361,6 +363,7 @@ export class Engine {
         this.#setOptions(task.id, { kept: run.task.steps.some(s => s.status === 'succeeded' && s.kind === 'code') })
         this.#set(task.id, { status: 'quota', note: `${error.message}.${error.choice.resetAt ? ` Yenilenme: ${new Date(error.choice.resetAt).toLocaleString('tr-TR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}` })
       } else if (run.abort.signal.aborted) this.#cancelled(task.id)
+      else if (error instanceof ProviderError && error.code === 'offline') { keep = true; this.#pauseNow(run, `${error.message} Bağlanınca sürdür, tamamlanan adımlar saklandı.`) }
       else this.#fail(task.id, (error as Error).message)
     } finally {
       this.#running.delete(task.id)
@@ -369,9 +372,9 @@ export class Engine {
     }
   }
 
-  #pauseNow(run: Run) {
+  #pauseNow(run: Run, note = 'Tamamlanan adımlar saklandı. Sürdürünce sonraki adımdan başlar.') {
     this.#setOptions(run.task.id, { kept: run.task.steps.some(s => s.status === 'succeeded' && s.kind === 'code') })
-    this.#set(run.task.id, { status: 'paused', note: 'Tamamlanan adımlar saklandı. Sürdürünce sonraki adımdan başlar.' })
+    this.#set(run.task.id, { status: 'paused', note })
   }
 
   /** Dosyaları seçer, çalışma kopyasını tazeler. Aynı dosyalarda başka görev varsa sırayı bırakır. */
@@ -533,7 +536,7 @@ export class Engine {
       } catch (error) {
         const cancelled = abort.signal.aborted
         const known = error instanceof ProviderError ? error : new ProviderError('unknown', (error as Error).message)
-        this.#setStep(task.id, step.id, { status: cancelled ? 'cancelled' : 'failed', error: known.message, finished_at: Date.now() })
+        this.#setStep(task.id, step.id, known.code === 'offline' ? { status: 'waiting', started_at: null } : { status: cancelled ? 'cancelled' : 'failed', error: known.message, finished_at: Date.now() })
         if (cancelled) throw known
         if (write) await run.workspace!.restore(before)
         last = known
@@ -787,11 +790,13 @@ export class Engine {
   retry(id: string) {
     const task = this.get(id)
     if (!['failed', 'cancelled'].includes(task.status)) throw new Error('Yalnızca başarısız veya iptal edilmiş görev yeniden denenir.')
-    // Yazma adımının çıktısı kopyayla birlikte silindi; oradan başlanır. Plan gibi adımlar korunur.
-    const from = task.steps.find(s => s.status !== 'succeeded' || ['code', 'test', 'doc'].includes(s.kind))?.position ?? 0
+    // Yazma adımının çıktısı kopyayla birlikte silindi; oradan başlanır. Plan gibi adımlar ve düşen adımla eşzamanlı bitenler korunur.
+    const lost = (s: TaskStep) => s.status !== 'succeeded' || ['code', 'test', 'doc'].includes(s.kind)
+    const from = task.steps.find(lost)
+    const again = task.steps.filter(s => !from || lost(s) || s.stage > from.stage)
     this.#d.db.tx(() => {
       this.#d.db.run('DELETE FROM task_steps WHERE task_id=? AND position>=?', id, task.route.steps.length)
-      this.#d.db.run("UPDATE task_steps SET status='waiting', text='', error=NULL, started_at=NULL, finished_at=NULL, usage=NULL WHERE task_id=? AND position>=?", id, from)
+      for (const s of again) this.#d.db.update('task_steps', s.id, { status: 'waiting', text: '', error: null, started_at: null, finished_at: null, usage: null })
     })
     this.#setOptions(id, { kept: false, rounds: 0 })
     this.#d.conversations.edit(task.replyId, { status: 'streaming', content: '' })

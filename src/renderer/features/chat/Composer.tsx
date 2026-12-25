@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { providerIds, providerNames } from '../../../shared/constants/settings.ts'
 import type { ProviderId, RoutePreview, SelectedFile } from '../../../shared/types/domain.ts'
 import { Brand, FileIcon, Icon, ProviderMark, type IconName } from '../../components/icons.tsx'
-import { attempt, IconButton, Select, toast, type Option } from '../../components/ui.tsx'
+import { attempt, Button, IconButton, Select, toast, type Option } from '../../components/ui.tsx'
 import { useDebounced, useQuery } from '../../hooks/use.ts'
 import type { Mode } from '../../layouts/Shell.tsx'
 import { call } from '../../lib/api.ts'
@@ -124,6 +124,7 @@ export function Composer({ mode }: { mode: Mode }) {
   const ready = !blocked && (!!text.trim() || attachments.length > 0)
 
   return <div className="composer">
+    {!providers.some(p => p.enabled && p.installed) && <div className="notice"><Icon name="alert" /><span>{providers.some(p => p.installed) ? 'Bütün araçlar kapalı.' : 'Claude Code, Codex veya Antigravity bulunamadı. Birini kurup oturumunu aç.'}</span><Button small onClick={() => show({ kind: 'settings', page: 'providers' })}>Ayarlar</Button></div>}
     {suggestions.length > 0 && <div className="suggest" role="listbox" id="oneriler" aria-label="Öneriler">{suggestions.map((s, i) =>
       <button key={s.insert} id={`oneri-${i}`} type="button" role="option" aria-selected={i === active} tabIndex={-1} ref={el => { if (i === active) el?.scrollIntoView({ block: 'nearest' }) }} onPointerDown={e => { e.preventDefault(); pick(s) }}>
         {s.provider ? <ProviderMark id={s.provider} /> : <Icon name={s.icon!} size={14} />}<b>{s.label}</b><small>{s.hint}</small></button>)}</div>}

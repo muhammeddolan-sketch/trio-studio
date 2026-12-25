@@ -79,7 +79,7 @@ export function Dialog({ title, onClose, children, footer, size = 'medium', busy
 
 // ── Bildirim ve onay ──────────────────────────────────────────
 interface Toast { id: number; kind: 'info' | 'success' | 'error'; text: string }
-interface Question { title: string; text?: string; action: string; danger?: boolean; input?: { label: string; value: string }; settle: (value: string | null) => void }
+interface Question { title: string; text?: string; action: string; cancel?: string; danger?: boolean; input?: { label: string; value: string }; settle: (value: string | null) => void }
 const feedback = createStore<{ toasts: Toast[]; question: Question | null }>({ toasts: [], question: null })
 let toastId = 0
 
@@ -93,7 +93,7 @@ const ask = (question: Omit<Question, 'settle'>) => new Promise<string | null>(r
   feedback.get().question?.settle(null)
   feedback.set({ question: { ...question, settle: value => { feedback.set({ question: null }); resolve(value) } } })
 })
-export const confirm = async (question: { title: string; text?: string; action: string; danger?: boolean }) => (await ask(question)) !== null
+export const confirm = async (question: { title: string; text?: string; action: string; cancel?: string; danger?: boolean }) => (await ask(question)) !== null
 export const prompt = async (question: { title: string; text?: string; action: string; label: string; value?: string }) => {
   const value = await ask({ ...question, input: { label: question.label, value: question.value ?? '' } })
   return value?.trim() || null
@@ -123,7 +123,7 @@ function Ask({ question }: { question: Question }) {
   const ok = () => question.settle(value)
   const ready = !question.input || !!value.trim()
   return <Dialog title={question.title} size="small" onClose={() => question.settle(null)} footer={<>
-    <Button look="ghost" onClick={() => question.settle(null)}>Vazgeç</Button>
+    <Button look="ghost" onClick={() => question.settle(null)}>{question.cancel ?? 'Vazgeç'}</Button>
     <Button look={question.danger ? 'danger' : 'primary'} disabled={!ready} data-autofocus={question.input ? undefined : ''} onClick={ok}>{question.action}</Button>
   </>}>
     {question.text && <p>{question.text}</p>}
