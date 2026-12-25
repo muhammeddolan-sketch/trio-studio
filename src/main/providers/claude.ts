@@ -1,6 +1,8 @@
 import path from 'node:path'
 import type { QuotaRow, ToolAction, Usage } from '../../shared/types/domain.ts'
-import { relativeTo, runDecoded, runProcess } from './process.ts'
+import { toDefinitions } from '../mcp/definition.ts'
+import { resolveInside } from '../projects/safety.ts'
+import { bridged, readJson, relativeTo, runDecoded, runProcess } from './process.ts'
 import type { Adapter, Decoder, RunEvent } from './types.ts'
 
 const actions: Record<string, ToolAction> = { Read: 'read', Glob: 'search', Grep: 'search', Edit: 'edit', Write: 'create' }
@@ -26,7 +28,8 @@ export function claudeDecoder(cwd: string, emit: (event: RunEvent) => void): Dec
       } else if (x.type === 'assistant') {
         for (const block of x.message?.content ?? []) {
           if (block.type === 'text' && block.text) { parts.push(block.text); live = ''; text() }
-          if (block.type === 'tool_use') {
+          // MCP çağrısını onayıyla birlikte geçit yazar; burada ikinci kez yazılmaz.
+          if (block.type === 'tool_use' && !block.name.startsWith('mcp__')) {
             const tool = {
               action: actions[block.name] ?? 'other',
               target: relativeTo(cwd, block.input?.file_path) || String(block.input?.pattern ?? block.name)
@@ -98,13 +101,17 @@ export const claude: Adapter = {
   defaultPath: () => path.join(process.env.APPDATA ?? '', 'npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe'),
   run(command, req, emit) {
     const tools = { none: '', read: 'Read,Glob,Grep', write: 'Read,Glob,Grep,Edit,Write' }[req.images.length && req.access === 'none' ? 'read' : req.access]
+    const servers = req.mcp?.servers ?? []
+    // Süre yazılmazsa Claude, onay beklerken 5 dakikada çağrıyı bırakıyor.
+    const config = servers.map(s => [s.name, { type: 'http', url: s.url, headers: { Authorization: 'Bearer ${TRIO_MCP}' }, timeout: 86_400_000 }])
     const args = [
       '-p', '--restricted', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands',
+      ...(servers.length ? ['--mcp-config', JSON.stringify({ mcpServers: Object.fromEntries(config) }), '--allowedTools', servers.map(s => `mcp__${s.name}`).join(',')] : []),
       '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
       '--permission-prompts', 'none', '--permission-mode', req.access === 'write' ? 'acceptEdits' : 'dontAsk',
       ...(req.model ? ['--model', req.model] : []), '--tools', tools
     ]
-    return runDecoded(command, args, { cwd: req.cwd, input: req.prompt, signal: req.signal, timeoutMs: req.timeoutMs }, claudeDecoder(req.cwd, emit))
+    return runDecoded(command, args, { cwd: req.cwd, input: req.prompt, signal: req.signal, timeoutMs: req.timeoutMs, ...bridged(req) }, claudeDecoder(req.cwd, emit))
   },
   async quota(command) {
     const { stdout } = await runProcess(command, ['-p', '/usage', '--restricted', '--strict-mcp-config', '--no-session-persistence', '--tools', ''], { timeoutMs: 30_000 })
@@ -112,5 +119,11 @@ export const claude: Adapter = {
   },
   models: async () => [
     { id: 'fable', name: 'Fable' }, { id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }
-  ]
+  ],
+  async servers(_command, home, project) {
+    const config = readJson(path.join(home, '.claude.json'))
+    const local = Object.entries<any>(config.projects ?? {}).find(([dir]) => project && path.resolve(dir).toLowerCase() === project.toLowerCase())?.[1]
+    const shared = project ? readJson(resolveInside(project, '.mcp.json')) : {}
+    return [...toDefinitions(config.mcpServers), ...toDefinitions(local?.mcpServers, true), ...toDefinitions(shared.mcpServers, true)]
+  }
 }

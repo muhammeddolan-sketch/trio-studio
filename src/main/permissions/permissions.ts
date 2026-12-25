@@ -8,6 +8,8 @@ export class Permissions {
   readonly #db: Db
   readonly #bus: Bus
   readonly #settings: SettingsService
+  /** Kararını bekleyen çalışan araçlar. */
+  readonly #waiting = new Map<string, (answer: { approved: boolean; always: boolean }) => void>()
 
   constructor(db: Db, bus: Bus, settings: SettingsService) {
     this.#db = db
@@ -25,7 +27,8 @@ export class Permissions {
         return verdict === 'allow' && autonomy === 'ask' ? 'ask' : verdict
       }
       case 'obsidian.write': return this.#settings.get('obsidian.autoWrite') ? 'allow' : 'ask'
-      case 'git.commit': return 'ask'
+      case 'git.commit':
+      case 'mcp.call': return 'ask'
       default: return this.#settings.get(`permissions.${action}`)
     }
   }
@@ -56,15 +59,32 @@ export class Permissions {
     return approval
   }
 
-  /** Aynı onay iki kez kullanılamaz. */
-  settle(id: string, status: 'approved' | 'rejected' | 'expired') {
+  /** Çalışan aracın sorusu: karar verilene kadar bekler. `signal` düşerse onay da düşer. */
+  ask(input: Parameters<Permissions['request']>[0], signal: AbortSignal) {
+    const approval = this.request(input)
+    const answer = new Promise<{ approved: boolean; always: boolean }>(resolve => {
+      const expire = () => this.settle(approval.id, 'expired')
+      this.#waiting.set(approval.id, result => { signal.removeEventListener('abort', expire); resolve(result) })
+      if (signal.aborted) expire()
+      else signal.addEventListener('abort', expire, { once: true })
+    })
+    return { approval, answer }
+  }
+
+  /** Aynı onay iki kez kullanılamaz. `always`: araç bu görevde yeniden sormaz. */
+  settle(id: string, status: 'approved' | 'rejected' | 'expired', always = false) {
     const changed = this.#db.run("UPDATE approvals SET status=?, decided_at=? WHERE id=? AND status='pending'", status, Date.now(), id).changes
     if (!changed) throw new Error('Bu onay zaten sonuçlandı.')
     const approval = this.get(id)
     this.#bus.emit({ type: 'approval', approval })
+    this.#waiting.get(id)?.({ approved: status === 'approved', always })
+    this.#waiting.delete(id)
     return approval
   }
 }
+
+/** Sunucunun "yalnız okurum" beyanına ancak kullanıcı o sunucu için bunu seçtiyse güvenilir. */
+export const mcpVerdict = (mode: 'ask' | 'read', readOnly: boolean | undefined): Verdict => (mode === 'read' && readOnly ? 'allow' : 'ask')
 
 /** Komutu izin türüne ayırır. Emin olunamayan her şey yüksek riskli komuttur. */
 export function classifyCommand(command: string): { action: ActionKind; risk: Approval['risk'] } {

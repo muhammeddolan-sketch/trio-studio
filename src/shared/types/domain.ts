@@ -204,11 +204,11 @@ export interface TaskEvent {
   data: Record<string, unknown>
 }
 
-export type ToolAction = 'read' | 'search' | 'edit' | 'create' | 'delete' | 'command' | 'other'
+export type ToolAction = 'read' | 'search' | 'edit' | 'create' | 'delete' | 'command' | 'mcp' | 'other'
 
 export type ActionKind =
   | 'file.create' | 'file.modify' | 'file.delete' | 'package.install' | 'package.remove'
-  | 'command.run' | 'git.commit' | 'git.push' | 'obsidian.write'
+  | 'command.run' | 'git.commit' | 'git.push' | 'obsidian.write' | 'mcp.call'
 export type Verdict = 'allow' | 'ask' | 'deny'
 
 export interface Approval {
@@ -306,6 +306,28 @@ export interface Skill {
   source: 'claude' | 'agents' | 'codex' | 'gemini' | 'project'
   /** Yazarı, modelin kendiliğinden seçmesini kapatmış. */
   manual: boolean
+}
+
+export interface McpServer {
+  id: string
+  name: string
+  source: ProviderId
+  /** Yalnız açık projede geçerli. */
+  project: boolean
+  /** Komut veya adres; anahtara benzeyen parçalar örtülüdür. */
+  target: string
+  mode: 'off' | 'ask' | 'read'
+  /** Açıldıktan sonra tanımı değişti; yeniden açılana kadar çalışmaz. */
+  changed: boolean
+}
+
+export interface McpCheck {
+  error: string | null
+  tools: number
+  /** Kaçı yalnız okuduğunu bildiriyor. */
+  reads: number
+  /** Araç tanımlarının her isteğe eklediği yaklaşık yük. */
+  tokens: number
 }
 
 export interface FileEntry {

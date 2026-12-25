@@ -14,9 +14,13 @@ import type { AppEvent } from '../src/shared/types/domain.ts'
 
 const made: string[] = []
 export const closers: (() => void)[] = []
-after(() => {
+after(async () => {
   for (const close of closers) try { close() } catch {}
-  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
+  // Kapatılan süreç klasörünü birkaç yüz milisaniye daha tutabilir.
+  for (const dir of made) for (const until = Date.now() + 5000; ;) try { fs.rmSync(dir, { recursive: true, force: true }); break } catch (error) {
+    if (Date.now() > until) throw error
+    await new Promise(r => setTimeout(r, 100))
+  }
 })
 
 export function tempDir() {

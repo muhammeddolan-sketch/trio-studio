@@ -17,6 +17,8 @@ const text = () => s.nullable(s.string(400))
 const askOrDeny = () => s.oneOf('ask', 'deny') as Schema<Verdict>
 const verdict = () => s.oneOf('allow', 'ask', 'deny') as Schema<Verdict>
 
+const mcpEntry = s.object({ mode: s.oneOf('ask', 'read'), hash: s.string(64, 1) })
+
 export const settingDefs = {
   'general.confirmClose': def(true, s.boolean()),
   'general.openLast': def(true, s.boolean()),
@@ -67,6 +69,13 @@ export const settingDefs = {
   'obsidian.autoWrite': def(false, s.boolean()),
   'obsidian.qmd': def(true, s.boolean()),
   'skills.auto': def<string[]>([], s.array(s.string(400, 1), 40)),
+  /** Açık MCP sunucuları. Tanımın kendisi burada durmaz, yalnız kimliği ve özeti. */
+  'mcp.servers': def<Record<string, { mode: 'ask' | 'read'; hash: string }>>({}, {
+    parse(value, path = '') {
+      if (typeof value !== 'object' || value === null || Array.isArray(value) || Object.keys(value).length > 200) throw new Error(`Geçersiz girdi: ${path}`)
+      return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, mcpEntry.parse(v, path)]))
+    }
+  }),
   'terminal.shell': def('powershell.exe', s.oneOf('powershell.exe', 'pwsh.exe', 'cmd.exe') as Schema<string>),
   'terminal.fontSize': def(13, s.int(9, 28)),
   'editor.fontSize': def(13, s.int(9, 28)),
@@ -102,5 +111,6 @@ export const actionNames: Record<ActionKind, string> = {
   'command.run': 'Komut çalıştırma',
   'git.commit': 'Commit',
   'git.push': 'Git push',
-  'obsidian.write': 'Obsidian kaydı'
+  'obsidian.write': 'Obsidian kaydı',
+  'mcp.call': 'MCP çağrısı'
 }

@@ -5,6 +5,7 @@ import { Agents } from '../src/main/agents/agents.ts'
 import { Indexer } from '../src/main/indexing/indexer.ts'
 import { Engine } from '../src/main/orchestrator/engine.ts'
 import { Workspaces } from '../src/main/orchestrator/workspace.ts'
+import { Mcp } from '../src/main/mcp/mcp.ts'
 import { Permissions } from '../src/main/permissions/permissions.ts'
 import { Providers } from '../src/main/providers/registry.ts'
 import { Processes } from '../src/main/services/processes.ts'
@@ -15,25 +16,27 @@ import { closers, core } from './helpers.ts'
 export const fakeCli = fileURLToPath(new URL('./fakes/cli.mjs', import.meta.url))
 
 /** Gerçek çekirdek, sahte araçlar: kuyruk, kopya, izin ve yazma yolu gerçektir. */
-export async function studio(files: Record<string, string | Buffer> = {}, quota: Record<string, { h?: number; w?: number }> = {}) {
+export async function studio(files: Record<string, string | Buffer> = {}, quota: Record<string, { h?: number; w?: number }> = {}, cli?: string[]) {
   const c = core(files)
   const stateFile = path.join(c.dir, 'durum.json')
   const setQuota = (q: typeof quota) => fs.writeFileSync(stateFile, JSON.stringify({ quota: q }))
   setQuota(quota)
   const agents = new Agents(c.db, c.bus)
   const permissions = new Permissions(c.db, c.bus, c.settings)
-  const providers = new Providers(c.db, c.bus, c.settings, { file: process.execPath, prefix: [fakeCli, stateFile] })
+  const providers = new Providers(c.db, c.bus, c.settings, { file: process.execPath, prefix: cli ?? [fakeCli, stateFile] })
   const workspaces = new Workspaces(path.join(c.dir, 'calisma'))
   const indexer = new Indexer({ dir: path.join(c.dir, 'dizin'), bus: c.bus, projects: c.projects, settings: c.settings, worker: new URL('../src/main/indexing/worker.ts', import.meta.url) })
   const processes = new Processes(c.bus)
-  const skills = new Skills(path.join(c.dir, 'ev'))
+  const home = path.join(c.dir, 'ev')
+  const skills = new Skills(home)
+  const mcp = new Mcp({ settings: c.settings, permissions, providers, home })
   const notes: string[] = []
   const make = () => new Engine({
-    ...c, agents, permissions, providers, workspaces, indexer, processes, skills, attachmentPath: a => path.join(c.dir, a.name), notes: async () => null,
+    ...c, agents, permissions, providers, workspaces, indexer, processes, skills, mcp, attachmentPath: a => path.join(c.dir, a.name), notes: async () => null,
     finished: () => {}, notify: title => notes.push(title), emptyDir: path.join(c.dir, 'bos')
   })
   const engine = make()
-  closers.unshift(() => { processes.stopAll(); void engine.stop(); void indexer.close() })
+  closers.unshift(() => { processes.stopAll(); void engine.stop(); mcp.stop(); void indexer.close() })
   await providers.refreshQuota()
   let n = 0
   const send = (text: string, extra: Partial<SendInput> = {}) => engine.send({
@@ -51,5 +54,5 @@ export async function studio(files: Record<string, string | Buffer> = {}, quota:
   }
   const calls = () => (fs.existsSync(stateFile + '.log') ? fs.readFileSync(stateFile + '.log', 'utf8').split('\n').slice(0, -1).map(l => JSON.parse(l)) : [])
   const reply = (task: Task) => c.conversations.message(task.replyId)
-  return { ...c, agents, permissions, providers, skills, workspaces, indexer, processes, engine, make, send, wait, calls, reply, setQuota, notes }
+  return { ...c, agents, permissions, providers, skills, mcp, workspaces, indexer, processes, engine, make, send, wait, calls, reply, setQuota, notes }
 }

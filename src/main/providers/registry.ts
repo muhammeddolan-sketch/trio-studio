@@ -56,6 +56,7 @@ export class Providers {
 
   usable(id: ProviderId) { return this.#settings.get(`providers.${id}.enabled`) && !!this.command(id) }
   hasFiles(id: ProviderId) { return adapters[id].files }
+  servers(id: ProviderId, home: string, project: string | null) { return adapters[id].servers(this.command(id), home, project) }
   quotas() { return providerIds.map(id => this.#quota.get(id)!) }
 
   list(): ProviderInfo[] {

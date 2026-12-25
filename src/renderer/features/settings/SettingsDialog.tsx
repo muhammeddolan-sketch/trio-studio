@@ -1,6 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
-import { providerIds, type Settings } from '../../../shared/constants/settings.ts'
-import type { ProviderId } from '../../../shared/types/domain.ts'
+import { providerIds, providerNames, type Settings } from '../../../shared/constants/settings.ts'
+import type { McpServer, ProviderId } from '../../../shared/types/domain.ts'
 import { Icon, ProviderMark } from '../../components/icons.tsx'
 import { attempt, Button, confirm, Dialog, IconButton, Input, Loading, Select, Switch, toast } from '../../components/ui.tsx'
 import { useQuery } from '../../hooks/use.ts'
@@ -25,6 +25,7 @@ export function SettingsDialog({ page }: { page: SettingsPage }) {
         {page === 'agents' && <AgentsPage />}
         {page === 'teams' && <TeamsPage />}
         {page === 'skills' && <SkillsPage />}
+        {page === 'mcp' && <McpPage />}
         {page === 'shortcuts' && <ShortcutsPage />}
         {page === 'storage' && <StoragePage />}
         {page === 'about' && <AboutPage />}
@@ -102,6 +103,26 @@ function SkillsPage() {
       {k.manual ? <small>Yalnız / ile</small> : <Switch label={`${k.name}: kendiliğinden kullanılsın`} checked={auto.includes(k.dir)} onChange={on => saveSetting('skills.auto', on ? [...auto, k.dir] : auto.filter(d => d !== k.dir))} />}</div>)}
     {!shown.length && <p className="faint">{skills.length ? 'Eşleşen skill yok' : "Skill bulunamadı. Araçlardan birine skill kurunca burada görünür."}</p>}
   </>
+}
+
+const mcpModes: { value: McpServer['mode']; label: string; hint?: string }[] = [
+  { value: 'off', label: 'Kapalı' }, { value: 'ask', label: 'Her çağrıda sor' }, { value: 'read', label: 'Okuyanı sormadan çalıştır', hint: 'Sunucunun "yalnız okur" dediği araçlar' }
+]
+function McpPage() {
+  const projectId = app.use(s => s.projectId)
+  const [servers] = useQuery(() => call('mcp.list', { projectId }), [projectId], e => e.type === 'settings')
+  if (!servers) return <Loading />
+  return servers.length ? servers.map(m => <McpRow key={m.id} server={m} />) : <p className="faint">Tanımlı sunucu bulunamadı. Araçlardan birine MCP sunucusu eklediğinde burada görünür.</p>
+}
+function McpRow({ server: m }: { server: McpServer }) {
+  const projectId = app.use(s => s.projectId)
+  const on = m.mode !== 'off'
+  const [state, retry] = useQuery(async () => (on ? await call('mcp.check', { projectId, id: m.id }) : null), [on, projectId, m.id])
+  return <div className="setting"><span>{m.name}<small className="clamp" title={m.target}>{m.project ? 'Bu proje' : providerNames[m.source]} · {m.target}</small>
+    {m.changed && <small className="error-text">Açtıktan sonra tanımı değişti. Komutu denetleyip yeniden aç.</small>}
+    {on && (!state ? <small>Bağlanıyor…</small> : state.error ? <small className="error-text">{state.error} <button type="button" className="link" onClick={retry}>Yeniden dene</button></small>
+      : <small>{state.tools} araç, {state.reads} tanesi yalnız okur · her isteğe yaklaşık {state.tokens.toLocaleString('tr-TR')} token ekler</small>)}</span>
+    <Select label={m.name} value={m.mode} options={mcpModes} onChange={mode => void attempt(async () => { await call('mcp.mode', { projectId, id: m.id, mode }) })} /></div>
 }
 
 function ShortcutsPage() {

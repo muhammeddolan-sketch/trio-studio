@@ -9,8 +9,8 @@ import { baseName, duration, kindNames, statusNames } from '../../lib/format.ts'
 import { app, loadEvents, revert, show } from '../../stores/app.ts'
 import { Markdown } from './MessageView.tsx'
 
-const toolIcons: Record<string, IconName> = { read: 'eye', search: 'search', edit: 'edit', create: 'filePlus', delete: 'trash', command: 'terminal', other: 'tool' }
-const toolNames: Record<string, string> = { read: 'Okudu', search: 'Aradı', edit: 'Düzenledi', create: 'Oluşturdu', delete: 'Sildi', command: 'Komut', other: 'Araç' }
+const toolIcons: Record<string, IconName> = { read: 'eye', search: 'search', edit: 'edit', create: 'filePlus', delete: 'trash', command: 'terminal', mcp: 'server', other: 'tool' }
+const toolNames: Record<string, string> = { read: 'Okudu', search: 'Aradı', edit: 'Düzenledi', create: 'Oluşturdu', delete: 'Sildi', command: 'Komut', mcp: 'MCP', other: 'Araç' }
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
 
 /** Gerçek olaylardan satır üretir; araç bildirmediyse satır yoktur. */
@@ -129,11 +129,13 @@ function Changes({ checkpoint: c }: { checkpoint: Checkpoint }) {
 
 export function ApprovalCard({ approval: a }: { approval: Approval }) {
   const [busy, setBusy] = useState(false)
-  const decide = async (approved: boolean) => { setBusy(true); await attempt(() => call('approvals.decide', { id: a.id, approved })); setBusy(false) }
+  const decide = async (approved: boolean, always = false) => { setBusy(true); await attempt(() => call('approvals.decide', { id: a.id, approved, always })); setBusy(false) }
+  const mcp = a.action === 'mcp.call'
   const command = ['command.run', 'package.install', 'package.remove', 'git.push'].includes(a.action)
   return <section className={`changes waiting${a.risk === 'high' ? ' high' : ''}`} aria-label="Onay isteği">
-    <header><Icon name={command ? 'terminal' : 'info'} /><b className="grow">{a.title}</b>{a.risk === 'high' && <small className="risk">Dikkat</small>}</header>
-    {a.details.map(d => command ? <div key={d} className="command"><code>{d}</code><IconButton icon="copy" size={13} label="Komutu kopyala" onClick={() => void navigator.clipboard.writeText(d)} /></div> : <p key={d}>{d}</p>)}
-    <div className="inline end"><Button small look="ghost" disabled={busy} onClick={() => decide(false)}>Reddet</Button><Button small look="primary" busy={busy} onClick={() => decide(true)}>{command ? 'Çalıştır' : 'Onayla'}</Button></div>
+    <header><Icon name={command ? 'terminal' : mcp ? 'server' : 'info'} /><b className="grow">{a.title}</b>{a.risk === 'high' && <small className="risk">Dikkat</small>}</header>
+    {mcp && <p>Asistan bu MCP aracını şu girdiyle çağırmak istiyor. Yaptığını Trio geri alamaz.</p>}
+    {a.details.map(d => mcp ? <div key={d} className="command"><code className="scroll">{d}</code></div> : command ? <div key={d} className="command"><code>{d}</code><IconButton icon="copy" size={13} label="Komutu kopyala" onClick={() => void navigator.clipboard.writeText(d)} /></div> : <p key={d}>{d}</p>)}
+    <div className="inline end"><Button small look="ghost" disabled={busy} onClick={() => decide(false)}>Reddet</Button>{mcp && <Button small look="ghost" disabled={busy} onClick={() => decide(true, true)}>Bu görevde sorma</Button>}<Button small look="primary" busy={busy} onClick={() => decide(true)}>{command || mcp ? 'Çalıştır' : 'Onayla'}</Button></div>
   </section>
 }

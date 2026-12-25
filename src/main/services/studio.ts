@@ -8,6 +8,7 @@ import { createBackup, listBackups, openDatabase, type Db } from '../database/db
 import { Indexer } from '../indexing/indexer.ts'
 import { Obsidian } from '../integrations/obsidian.ts'
 import { Terminals } from '../integrations/terminal.ts'
+import { Mcp } from '../mcp/mcp.ts'
 import { MemoryStore } from '../memory/memory.ts'
 import { Engine } from '../orchestrator/engine.ts'
 import { Workspaces } from '../orchestrator/workspace.ts'
@@ -55,15 +56,17 @@ export function createStudio(options: StudioOptions) {
   const terminals = new Terminals(bus)
   const attachments = new Attachments(at('ekler'))
   const obsidian = new Obsidian(db, bus, settings, permissions)
-  const skills = new Skills(options.home ?? homedir())
+  const home = options.home ?? homedir()
+  const skills = new Skills(home)
+  const mcp = new Mcp({ settings, permissions, providers, home })
   const engine = new Engine({
-    db, bus, settings, projects, conversations, agents, memory, checkpoints, permissions, providers, workspaces, indexer, processes, skills,
+    db, bus, settings, projects, conversations, agents, memory, checkpoints, permissions, providers, workspaces, indexer, processes, skills, mcp,
     attachmentPath: a => attachments.path(a), notes: (project, text) => obsidian.context(project, text),
     finished: (_task: Task, _checkpoints: Checkpoint[]) => {}, notify: options.notify, emptyDir: at('bos')
   })
 
   return {
-    dir, db, bus, settings, projects, conversations, memory, agents, permissions, checkpoints, files, providers, indexer, processes, terminals, attachments, obsidian, engine, workspaces, skills,
+    dir, db, bus, settings, projects, conversations, memory, agents, permissions, checkpoints, files, providers, indexer, processes, terminals, attachments, obsidian, engine, workspaces, skills, mcp,
     corruptFile, restoredFrom,
 
     start() {
@@ -95,6 +98,7 @@ export function createStudio(options: StudioOptions) {
 
     async stop() {
       await engine.stop()
+      mcp.stop()
       providers.stop()
       processes.stopAll()
       terminals.closeAll()

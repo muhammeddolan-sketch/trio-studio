@@ -1,6 +1,18 @@
 import type { ModelInfo, ProviderId, QuotaRow, ToolAction, Usage } from '../../shared/types/domain.ts'
+import type { ServerDefinition } from '../mcp/definition.ts'
 
 export type Access = 'none' | 'read' | 'write'
+
+/** Aracın MCP sunucularına giden tek yolu: her çağrı Trio'nun geçidinden ve izin kapısından geçer. */
+export interface Bridge {
+  servers: { name: string; url: string; tools: { name: string; description: string; schema: unknown }[] }[]
+  /** Yalnız bu adım için üretilir; araca ortam değişkeniyle verilir. */
+  token: string
+  /** Kullanıcı kararı bekleniyor; bu süre adımın süresinden sayılmaz. */
+  waiting: () => boolean
+  failed: string[]
+  close: () => void
+}
 
 export interface RunRequest {
   prompt: string
@@ -10,6 +22,7 @@ export interface RunRequest {
   images: string[]
   signal: AbortSignal
   timeoutMs: number
+  mcp?: Bridge | null
 }
 
 export type RunEvent =
@@ -49,6 +62,8 @@ export interface Adapter {
   run(command: Command, request: RunRequest, emit: (event: RunEvent) => void): Promise<RunResult>
   quota(command: Command): Promise<QuotaRow[]>
   models(command: Command): Promise<ModelInfo[]>
+  /** Kullanıcının bu araçta tanımladığı MCP sunucuları. */
+  servers(command: Command | null, home: string, project: string | null): Promise<ServerDefinition[]>
 }
 
 export interface Decoder {

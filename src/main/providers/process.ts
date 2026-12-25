@@ -1,8 +1,9 @@
 import { execFile, spawn } from 'node:child_process'
+import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
-import { ProviderError, type Command, type ErrorCode } from './types.ts'
+import { ProviderError, type Command, type ErrorCode, type RunRequest } from './types.ts'
 
 // Uygulamanın ve onu açan oturumun kendi değişkenleri araca hiç geçmez.
 const internal = /^(ELECTRON_|TRIO_|CLAUDECODE$|CLAUDE_PID$|CLAUDE_CODE_(CHILD|ENTRYPOINT|MESSAGING|SESSION|STARTER))|^NODE_OPTIONS$/i
@@ -27,7 +28,10 @@ export interface RunOptions {
   signal?: AbortSignal
   timeoutMs: number
   onLine?: (line: string, end: () => void) => void
-  env?: NodeJS.ProcessEnv
+  /** Temizlenmiş ortama eklenir. */
+  env?: Record<string, string>
+  /** Doğruyken süre işlemez: kullanıcı kararı beklenirken araç zaman aşımına uğramaz. */
+  paused?: () => boolean
 }
 
 /** Aracı çalıştırır. İptal ve süre aşımında bütün süreç ağacını kapatır. */
@@ -35,20 +39,22 @@ export function runProcess(command: Command, args: string[], options: RunOptions
   return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
     if (options.signal?.aborted) return reject(new ProviderError('cancelled', 'İptal edildi.'))
     const child = spawn(command.file, [...command.prefix, ...args], {
-      cwd: options.cwd ?? tmpdir(), env: options.env ?? cleanEnv(process.env, command.apiKeys), windowsHide: true
+      cwd: options.cwd ?? tmpdir(), env: { ...cleanEnv(process.env, command.apiKeys), ...options.env }, windowsHide: true
     })
     let stdout = ''
     let stderr = ''
     let settled = false
     let failure: ProviderError | null = null
     const stop = (error: ProviderError) => { failure ??= error; killTree(child.pid) }
-    const timer = setTimeout(() => stop(new ProviderError('timeout', 'Süre aşıldı.')), options.timeoutMs)
+    const tick = Math.min(1000, options.timeoutMs)
+    let left = options.timeoutMs
+    const timer = setInterval(() => { if (!options.paused?.() && (left -= tick) <= 0) stop(new ProviderError('timeout', 'Süre aşıldı.')) }, tick)
     const abort = () => stop(new ProviderError('cancelled', 'İptal edildi.'))
     options.signal?.addEventListener('abort', abort, { once: true })
     const settle = (code: number | null, error?: ProviderError) => {
       if (settled) return
       settled = true
-      clearTimeout(timer)
+      clearInterval(timer)
       options.signal?.removeEventListener('abort', abort)
       if (error ?? failure) reject(error ?? failure)
       else resolve({ code, stdout, stderr })
@@ -106,6 +112,11 @@ export async function runDecoded(
   if (!result.text.trim()) throw code === 0 ? new ProviderError('output', 'Araç boş yanıt döndürdü.') : toError(stderr || `Araç ${code} koduyla kapandı.`)
   return result
 }
+
+/** MCP geçidinin anahtarı süreç listesinde görünmesin diye ortamdan verilir. */
+export const bridged = ({ mcp }: Pick<RunRequest, 'mcp'>) => (mcp?.servers.length ? { env: { TRIO_MCP: mcp.token }, paused: mcp.waiting } : {})
+
+export const readJson = (file: string): any => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return {} } }
 
 export const relativeTo = (cwd: string, target: unknown) => {
   if (typeof target !== 'string' || !target) return ''

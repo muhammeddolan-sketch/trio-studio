@@ -1,6 +1,8 @@
+import fs from 'node:fs'
 import path from 'node:path'
 import type { QuotaRow, Usage } from '../../shared/types/domain.ts'
-import { runDecoded, runProcess } from './process.ts'
+import { toDefinitions } from '../mcp/definition.ts'
+import { bridged, readJson, runDecoded, runProcess } from './process.ts'
 import type { Adapter, Decoder, RunEvent } from './types.ts'
 
 /**
@@ -12,6 +14,12 @@ export const lockedSettings = {
   toolPermission: 'strict',
   permissions: { allow: [], ask: [], deny: ['read_file(*)', 'write_file(*)', 'command(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'] }
 }
+
+/** "strict" MCP çağrısını kurala bakmadan reddediyor. "request-review"da yalnız adı yazılan sunucular açılır, dosya ve komut kapalı kalır (2026-12-24 ölçümü). */
+export const bridgedSettings = (servers: string[]) => ({
+  ...lockedSettings, toolPermission: 'request-review',
+  permissions: { ...lockedSettings.permissions, allow: servers.map(name => `mcp(${name}/*)`), deny: lockedSettings.permissions.deny.filter(rule => rule !== 'mcp(*)') }
+})
 
 export function antigravityDecoder(emit: (event: RunEvent) => void): Decoder {
   const texts = new Map<number, string>()
@@ -25,6 +33,8 @@ export function antigravityDecoder(emit: (event: RunEvent) => void): Decoder {
       if (x.event === 'init') {
         model = x.init?.model ?? null
         emit({ type: 'ready', model })
+      } else if (step?.tool_name === 'call_mcp_tool') {
+        // Çağrıyı onayıyla birlikte geçit yazar.
       } else if (step?.step_type === 'tool') {
         const target = String(step.tool_info?.parameters?.Path ?? step.tool_name ?? '')
         emit({
@@ -59,12 +69,19 @@ export const antigravity: Adapter = {
   files: false,
   defaultPath: () => path.join(process.env.LOCALAPPDATA ?? '', 'agy/bin/agy.exe'),
   run(command, req, emit) {
+    const servers = req.mcp?.servers ?? []
+    if (servers.length) {
+      // Araç adres dosyasını yalnız açıldığı klasörden okuyor. Burası her adım için açılan boş klasördür, proje değil.
+      fs.mkdirSync(path.join(req.cwd, '.agents'), { recursive: true })
+      const entries = servers.map(s => [s.name, { serverUrl: s.url, headers: { Authorization: `Bearer ${req.mcp!.token}` }, timeoutSeconds: -1 }])
+      fs.writeFileSync(path.join(req.cwd, '.agents/mcp_config.json'), JSON.stringify({ mcpServers: Object.fromEntries(entries) }))
+    }
     const args = [
-      '--settings', JSON.stringify(lockedSettings), '--sandbox', '--disable-slash-commands',
+      '--settings', JSON.stringify(servers.length ? bridgedSettings(servers.map(s => s.name)) : lockedSettings), '--sandbox', '--disable-slash-commands',
       '--input-format', 'stream-json', '--output-format', 'stream-json', ...(req.model ? ['--model', req.model] : []), '-p', ''
     ]
     const input = JSON.stringify({ event: 'user', message: { role: 'user', content: req.prompt } }) + '\n'
-    return runDecoded(command, args, { cwd: req.cwd, input, signal: req.signal, timeoutMs: req.timeoutMs }, antigravityDecoder(emit))
+    return runDecoded(command, args, { cwd: req.cwd, input, signal: req.signal, timeoutMs: req.timeoutMs, ...bridged(req) }, antigravityDecoder(emit))
   },
   async quota(command) {
     return parseAntigravityUsage((await runProcess(command, ['usage', '--json'], { timeoutMs: 30_000 })).stdout)
@@ -73,5 +90,6 @@ export const antigravity: Adapter = {
     const { stdout } = await runProcess(command, ['models'], { timeoutMs: 40_000 })
     return stdout.split(/\r?\n/).map(line => line.split('\t')).filter(p => p.length === 2)
       .map(([id, name]) => ({ id: id!.trim(), name: name!.trim(), group: /^gemini/.test(id!) ? 'Gemini' : 'Claude ve GPT' }))
-  }
+  },
+  servers: async (_command, home) => toDefinitions(readJson(path.join(home, '.gemini/config/mcp_config.json')).mcpServers)
 }

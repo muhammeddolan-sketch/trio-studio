@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import type { QuotaRow, ToolAction, Usage } from '../../shared/types/domain.ts'
-import { relativeTo, runDecoded, runProcess } from './process.ts'
+import { toDefinitions } from '../mcp/definition.ts'
+import { bridged, relativeTo, runDecoded, runProcess } from './process.ts'
 import { ProviderError, type Adapter, type Command, type Decoder, type RunEvent } from './types.ts'
 
 const status = { in_progress: 'started', completed: 'done', failed: 'failed', declined: 'denied' } as const
@@ -106,11 +107,14 @@ export const codex: Adapter = {
       'exec', '--skip-git-repo-check', ...isolation, '--json', '--color', 'never',
       '--sandbox', req.access === 'write' ? 'workspace-write' : 'read-only',
       '-c', `windows.sandbox="${config.sandbox === 'unelevated' ? 'unelevated' : 'elevated'}"`, '-c', 'approval_policy="never"',
+      // Onayı Trio'nun geçidi sorar; Codex kendi onayını ararsa çağrı hiç gitmez.
+      ...(req.mcp?.servers ?? []).flatMap(s => ['-c', `mcp_servers.${s.name}={url="${s.url}",bearer_token_env_var="TRIO_MCP",default_tools_approval_mode="approve",tool_timeout_sec=86400}`]),
       ...(model ? ['-m', model] : []), ...req.images.flatMap(image => ['-i', image]), '-'
     ]
-    return runDecoded(command, args, { cwd: req.cwd, input: req.prompt, signal: req.signal, timeoutMs: req.timeoutMs }, codexDecoder(req.cwd, emit, model))
+    return runDecoded(command, args, { cwd: req.cwd, input: req.prompt, signal: req.signal, timeoutMs: req.timeoutMs, ...bridged(req) }, codexDecoder(req.cwd, emit, model))
   },
   quota: async command => parseCodexLimits((await rpc(command, 'account/rateLimits/read', {})).rateLimits),
   models: async command => ((await rpc(command, 'model/list', {})).data as any[])
-    .filter(m => !m.hidden).map(m => ({ id: String(m.id), name: String(m.displayName ?? m.id) }))
+    .filter(m => !m.hidden).map(m => ({ id: String(m.id), name: String(m.displayName ?? m.id) })),
+  servers: async command => (command ? toDefinitions((await rpc(command, 'config/read', { includeLayers: false })).config?.mcp_servers) : [])
 }

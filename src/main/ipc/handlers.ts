@@ -49,8 +49,9 @@ const category = s.oneOf(...categories) as Schema<MemoryCategory>
 const stringMap: Schema<unknown> = { parse: v => v }
 
 export function createHandlers(studio: Studio, desktop: Desktop) {
-  const { projects, files, conversations, engine, checkpoints, memory, agents, providers, indexer, processes, terminals, settings, obsidian, permissions, attachments, skills } = studio
+  const { projects, files, conversations, engine, checkpoints, memory, agents, providers, indexer, processes, terminals, settings, obsidian, permissions, attachments, skills, mcp } = studio
   const root = (projectId: string) => projects.get(projectId).path
+  const opened = (projectId: string | null) => (projectId ? projects.get(projectId) : null)
   const pushes = new Set<string>()
 
   return {
@@ -153,8 +154,8 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
     'tasks.edit': h(s.object({ messageId: id, content: s.string(200_000, 1) }), i => engine.editAndSend(i.messageId, i.content)),
 
     'approvals.list': h(s.none(), () => permissions.pending()),
-    'approvals.decide': h(s.object({ id, approved: s.boolean() }), async i => {
-      const approval = await engine.decide(i.id, i.approved)
+    'approvals.decide': h(s.object({ id, approved: s.boolean(), always: s.optional(s.boolean()) }), async i => {
+      const approval = await engine.decide(i.id, i.approved, i.always)
       if (approval.action === 'git.push' && i.approved) {
         if (!pushes.delete(approval.id) && approval.taskId) processes.run({ projectId: approval.projectId, taskId: approval.taskId, command: approval.details[0]!, cwd: root(approval.projectId) })
         else await Git.push(root(approval.projectId))
@@ -209,6 +210,10 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
     'teams.remove': h(withId, i => agents.removeTeam(i.id)),
 
     'skills.list': h(s.object({ projectId: s.nullable(id) }), i => skills.list(i.projectId && root(i.projectId))),
+
+    'mcp.list': h(s.object({ projectId: s.nullable(id) }), i => mcp.list(opened(i.projectId))),
+    'mcp.mode': h(s.object({ projectId: s.nullable(id), id: s.string(300, 1), mode: s.oneOf('off', 'ask', 'read') }), i => mcp.setMode(opened(i.projectId), i.id, i.mode)),
+    'mcp.check': h(s.object({ projectId: s.nullable(id), id: s.string(300, 1) }), i => mcp.check(opened(i.projectId), i.id)),
 
     'providers.list': h(s.none(), () => providers.list()),
     'providers.discover': h(s.none(), () => providers.discover()),

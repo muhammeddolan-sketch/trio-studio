@@ -35,6 +35,7 @@ if (args[0] === 'app-server') {
       const x = JSON.parse(line)
       if (x.method === 'initialize') out({ id: x.id, result: {} })
       if (x.method === 'account/rateLimits/read') out({ id: x.id, result: { rateLimits: { primary: { usedPercent: 100 - quota.h, windowDurationMins: 300, resetsAt: future }, secondary: { usedPercent: 100 - quota.w, windowDurationMins: 10080, resetsAt: future } } } })
+      if (x.method === 'config/read') out({ id: x.id, result: { config: { mcp_servers: state.mcp ?? {} } } })
       if (x.method === 'model/list') out({ id: x.id, result: { data: [{ id: 'gpt-sahte', displayName: 'GPT Sahte' }] } })
     }
   })
@@ -70,6 +71,38 @@ if (args[0] === 'app-server') {
   if (canWrite && !(fixing && request.includes('[kal]'))) {
     for (const m of mark('yaz')) { const [rel, ...rest] = m.split('='); edit(rel, rest.join('=').replaceAll('\\n', '\n') + (fixing ? ' düzeltildi' : '')) }
     for (const rel of mark('sil')) provider === 'antigravity' ? say.push(`@@trio sil ${rel}`) : fs.rmSync(rel)
+  }
+  // [mcp:sunucu/araç:{girdi}]: geçide gerçek MCP istemcisiyle gider; adresi, anahtarı ve izni aracın kendi yolundan okur.
+  for (const m of mark('mcp')) {
+    const [, name, tool, input] = m.match(/^([^/]+)\/([^:]+):(.*)$/)
+    const after = flag => args[args.indexOf(flag) + 1]
+    const s = {
+      claude() {
+        const { url, headers } = JSON.parse(after('--mcp-config')).mcpServers[name]
+        return { url, auth: headers.Authorization.replace('${TRIO_MCP}', process.env.TRIO_MCP), allowed: after('--allowedTools').split(',').includes(`mcp__${name}`) }
+      },
+      codex() {
+        const [, url, key, mode] = args.find(a => a.startsWith(`mcp_servers.${name}=`)).match(/url="([^"]+)",bearer_token_env_var="(\w+)",default_tools_approval_mode="(\w+)"/)
+        return { url, auth: `Bearer ${process.env[key]}`, allowed: mode === 'approve' }
+      },
+      antigravity() {
+        const { serverUrl, headers } = JSON.parse(fs.readFileSync('.agents/mcp_config.json', 'utf8')).mcpServers[name]
+        const { toolPermission, permissions } = JSON.parse(after('--settings'))
+        return { url: serverUrl, auth: headers.Authorization, allowed: toolPermission === 'request-review' && permissions.allow.includes(`mcp(${name}/*)`) && !permissions.deny.includes('mcp(*)') }
+      }
+    }[provider]()
+    if (!s.allowed) throw new Error('Araç kendi izin kuralına takıldı')
+    if (provider === 'claude') out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: m, name: `mcp__${name}__${tool}`, input: JSON.parse(input) }] } })
+    if (provider === 'codex') out({ type: 'item.started', item: { id: m, type: 'mcp_tool_call', server: name, tool, status: 'in_progress' } })
+    if (provider === 'antigravity') out({ step_update: { step_index: 1, state: 'DONE', step_type: 'tool', tool_name: 'call_mcp_tool' } })
+    const { Client, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client')
+    const client = new Client({ name: 'sahte', version: '1.0.0' })
+    await client.connect(new StreamableHTTPClientTransport(new URL(s.url), { requestInit: { headers: { Authorization: s.auth } } }))
+    const { tools } = await client.listTools()
+    const result = await client.callTool({ name: tool, arguments: JSON.parse(input) }, { timeout: 60_000 })
+    log({ mcp: { url: s.url, auth: s.auth, tools: tools.map(t => t.name), instructions: client.getInstructions(), result } })
+    say.push(result.content[0].text)
+    await client.close()
   }
   const fail = mark('hata').map(m => m.split(':')).find(([p]) => p === provider)?.[1]
   say.push(...mark('metin'))

@@ -8,12 +8,13 @@ import type { Change, Checkpoints } from '../checkpoints/checkpoints.ts'
 import { newId, parse, type Db } from '../database/db.ts'
 import type { Indexer } from '../indexing/indexer.ts'
 import { sections } from '../indexing/store.ts'
+import type { Mcp } from '../mcp/mcp.ts'
 import type { MemoryStore } from '../memory/memory.ts'
 import { classifyCommand, type Permissions } from '../permissions/permissions.ts'
 import type { Projects } from '../projects/projects.ts'
 import { resolveInside } from '../projects/safety.ts'
 import type { Providers } from '../providers/registry.ts'
-import { ProviderError, type RunEvent } from '../providers/types.ts'
+import { ProviderError, type Bridge, type RunEvent } from '../providers/types.ts'
 import type { Bus } from '../services/bus.ts'
 import { titleFrom, type Conversations } from '../services/conversations.ts'
 import type { Processes } from '../services/processes.ts'
@@ -40,6 +41,7 @@ export interface EngineDeps {
   indexer: Indexer
   processes: Processes
   skills: Skills
+  mcp: Mcp
   attachmentPath: (attachment: Attachment) => string
   /** Obsidian notlarından göreve uyan bölüm. */
   notes: (project: Project, text: string) => Promise<string | null>
@@ -73,6 +75,10 @@ interface Run {
   workspace: Workspace | null
   /** Çalışma klasörüne taşınan skill'ler: aynı anda çalışan adımlar tek kopyayı paylaşır. */
   copies: Map<string, Promise<void>>
+  /** "Bu görevde sorma" denen MCP araçları. */
+  trusted: Set<string>
+  /** Bu görevde açılamayan MCP sunucuları. */
+  broken: Set<string>
 }
 
 const active: TaskStatus[] = ['queued', 'preparing', 'running', 'approval', 'quota', 'paused', 'recovery']
@@ -255,7 +261,9 @@ export class Engine {
   // ── Sıra ────────────────────────────────────────────────────
 
   start() {
-    const { db } = this.#d
+    const { db, permissions } = this.#d
+    // Soruyu soran araç uygulamayla birlikte kapandı; yanıtı bekleyen kimse yok.
+    for (const a of permissions.pending()) if (a.action === 'mcp.call') permissions.settle(a.id, 'expired')
     for (const { id } of db.all<{ id: string }>("SELECT id FROM tasks WHERE status IN ('preparing','running')")) {
       db.run("UPDATE task_steps SET status='waiting', error=NULL WHERE task_id=? AND status='running'", id)
       this.#toRecovery(id)
@@ -322,7 +330,7 @@ export class Engine {
 
   async #run(task: Task) {
     const options = this.#options(task.id)
-    const run: Run = { task, options, project: this.#d.projects.get(task.projectId), abort: new AbortController(), claims: new Set(), pause: false, files: [], workspace: null, copies: new Map() }
+    const run: Run = { task, options, project: this.#d.projects.get(task.projectId), abort: new AbortController(), claims: new Set(), pause: false, files: [], workspace: null, copies: new Map(), trusted: new Set(), broken: new Set() }
     this.#running.set(task.id, run)
     let keep = false
     try {
@@ -398,7 +406,7 @@ export class Engine {
     return ranked ?? options.files.map((p): SelectedFile => ({ path: p, score: 100, reason: 'elle eklendi', size: 0, pinned: true }))
   }
 
-  async #prompt(run: Run, step: TaskStep, provider: ProviderId, cwd: string, access: 'none' | 'read' | 'write', problem: string | null) {
+  async #prompt(run: Run, step: TaskStep, provider: ProviderId, cwd: string, access: 'none' | 'read' | 'write', problem: string | null, mcp: Bridge | null) {
     const { options, project, task, workspace } = run
     const { settings, conversations, memory, providers } = this.#d
     const tools = providers.hasFiles(provider)
@@ -423,7 +431,8 @@ export class Engine {
       text: buildPrompt({
         agent: this.#d.agents.get(step.agentId), kind: step.kind, request: options.text, projectName: project.name, access, tools, rules,
         memories: settings.get('memory.enabled') ? memory.relevant(project.id, options.text, access === 'none' ? 3 : settings.get('memory.items')) : [],
-        notes: access === 'none' ? null : await this.#d.notes(project, options.text).catch(() => null), ...await this.#skills(run, cwd, tools && access !== 'none'),
+        notes: access === 'none' ? null : await this.#d.notes(project, options.text).catch(() => null), ...await this.#skills(run, cwd, tools && access !== 'none'), servers: mcp?.servers ?? [],
+        called: mcp ? this.events(task.id).filter(e => e.type === 'tool' && e.data.action === 'mcp' && e.data.status === 'done').slice(-30).map(e => String(e.data.target)) : [],
         history: [...older, ...recent].filter(m => m.id !== reply.id), files: withContent,
         previous: run.task.steps.filter(s => s.status === 'succeeded' && s.stage < step.stage && s.text).map(s => ({ name: s.agentName, text: s.text })),
         diff: edits, problem, images: images.map(i => i.shown), attachments
@@ -502,14 +511,20 @@ export class Engine {
       const { provider } = choice
       if (choice.reason) this.#event(task.id, 'switch', { text: choice.reason, provider, model: choice.model }, step.id)
       const live = this.#live(run, step)
+      let mcp: Bridge | null = null
       const release = await this.#turn(provider, abort.signal, () => this.#event(task.id, 'stage', { text: `${providerNames[provider]} sırası bekleniyor` }, step.id))
       try {
         this.#setStep(task.id, step.id, { status: 'running', provider, model: choice.model, started_at: Date.now(), text: '', error: null })
         // Kendi dosya aracı olmayan asistan kopyada açılmaz: agy, açıldığı klasördeki kancaları ve MCP sunucularını sormadan çalıştırıyor.
         const cwd = run.workspace && providers.hasFiles(provider) ? run.workspace.dir : this.#scratch(task.id, step.id)
-        const prompt = await this.#prompt(run, step, provider, cwd, access, problem)
+        mcp = await this.#d.mcp.open({
+          project: run.project, taskId: task.id, signal: abort.signal, trusted: run.trusted, broken: run.broken, emit: live.emit,
+          asked: approval => { this.#approval(approval); if (settings.get('notifications.approval')) this.#d.notify('Onay bekliyor', approval.title, task.projectId) }
+        })
+        for (const text of mcp?.failed ?? []) this.#event(task.id, 'warning', { text }, step.id)
+        const prompt = await this.#prompt(run, step, provider, cwd, access, problem, mcp)
         const result = await providers.run(provider, {
-          prompt: prompt.text, cwd, access, model: choice.model, images: prompt.images, signal: abort.signal, timeoutMs: settings.get('tasks.timeoutMinutes') * 60_000
+          prompt: prompt.text, cwd, access, model: choice.model, images: prompt.images, signal: abort.signal, timeoutMs: settings.get('tasks.timeoutMinutes') * 60_000, mcp
         }, live.emit)
         if (write && !providers.hasFiles(provider)) await this.#applyBlocks(run, step, result.text)
         this.#setStep(task.id, step.id, { status: 'succeeded', text: result.text, model: result.model ?? choice.model, usage: JSON.stringify(result.usage), finished_at: Date.now() })
@@ -529,7 +544,7 @@ export class Engine {
           this.#event(task.id, 'warning', { text: `${providerNames[provider]}: ${known.message}` }, step.id)
           exclude.add(provider)
         } else throw known
-      } finally { live.stop(); release() }
+      } finally { mcp?.close(); live.stop(); release() }
     }
   }
 
@@ -814,9 +829,9 @@ export class Engine {
     this.#d.workspaces.release(taskId)
   }
 
-  async decide(approvalId: string, approved: boolean) {
+  async decide(approvalId: string, approved: boolean, always = false) {
     const { permissions, checkpoints, projects, processes } = this.#d
-    const approval = permissions.settle(approvalId, approved ? 'approved' : 'rejected')
+    const approval = permissions.settle(approvalId, approved ? 'approved' : 'rejected', always)
     const project = projects.get(approval.projectId)
     if (approval.action.startsWith('file.') && approval.taskId) {
       for (const checkpoint of checkpoints.list(project.id, { taskId: approval.taskId })) {
