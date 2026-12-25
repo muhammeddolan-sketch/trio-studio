@@ -46,7 +46,8 @@ export class Workspace {
     const { entries, secrets } = await walk(root, { excludes: this.#project.settings.excludes, signal })
     const files: Manifest['files'] = {}
     this.skipped = secrets.map(p => ({ path: p, reason: 'gizli' }))
-    await inBatches(entries.filter(e => e.size <= maxCopy && !heavy.test(e.path)), 24, async entry => {
+    // `.git` worktree'de dosyadır, `build` adlı betik de olabilir: kopyaya girip listede görünmeyen dosya silinmiş sanılırdı.
+    await inBatches(entries.filter(e => e.size <= maxCopy && !heavy.test(e.path) && !isIgnored(e.path)), 24, async entry => {
       const target = path.join(this.dir, entry.path)
       const old = this.#manifest.files[entry.path]
       const copy = await fs.stat(target).catch(() => null)

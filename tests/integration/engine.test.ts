@@ -678,6 +678,16 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
     assert.ok(!s.reply(task).content.includes('@@trio'))
   })
 
+  it('klasör adıyla yok sayılan bir dosya silinmiş sanılmaz: git çalışma klasörünün bağı durur', async () => {
+    const files = { 'dal/.git': 'gitdir: D:/ana/.git/worktrees/dal', 'araclar/build': 'betik' }
+    const s = await studio({ ...base, ...files })
+    const task = await s.wait(s.send('sunucu dosyasını düzelt [yaz:src/login.js=yeni]').id)
+    assert.equal(task.status, 'succeeded', task.error ?? '')
+    assert.equal(readText(s.root, 'src/login.js'), 'yeni')
+    for (const [file, text] of Object.entries(files)) assert.ok(fs.existsSync(path.join(s.root, file)) && readText(s.root, file) === text, file)
+    assert.deepEqual(s.checkpoints.list(s.project.id).flatMap(c => c.files.map(f => f.path)), ['src/login.js'])
+  })
+
   it('Antigravity proje kopyasında açılmaz: klasördeki kanca ve MCP ayarı çalışmaz', async () => {
     const s = await studio({ ...base, '.agents/hooks.json': '{}', '.agents/mcp_config.json': '{}' })
     const task = await s.wait(s.send('sunucu dosyasını düzelt [yaz:src/login.js=yeni]', { provider: 'antigravity' }).id)
