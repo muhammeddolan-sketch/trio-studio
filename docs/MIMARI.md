@@ -108,5 +108,5 @@ Güncelleme `electron-updater` ile GitHub sürümünden gelir: açılışta ve a
 ## Bilinçli olarak yapılmayanlar
 
 - Sağlayıcı limitlerini aşma, oturum anahtarı kopyalama, kullanıcıdan habersiz ücretli API'ye geçme.
-- Modelin ürettiği komutu kendiliğinden çalıştırma. Model yalnızca istek bırakır, kullanıcı onaylar. Tek istisna, kullanıcının uyarıyı onaylayıp "Komutlara tam izin" verdiği projedir; push orada da sorulur.
+- Modelin ürettiği komutu kendiliğinden çalıştırma. Model yalnızca istek bırakır, kullanıcı onaylar. İki istisna kullanıcının projeye verdiği izindir: "Kısıtlı izin"de yalnız yüksek riskli işler sorulur; uyarısı onaylanan "Tam izin"de komut, silme, push ve MCP sorulmadan çalışabilir, genel yasaklar geçerli kalır.
 - Çalışan bir çağrıyı "duraklatma". Araçlar desteklemiyor; duraklatma yalnız kuyrukta ve adım arasında var.

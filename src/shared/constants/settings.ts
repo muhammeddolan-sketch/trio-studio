@@ -35,6 +35,9 @@ export const settingDefs = {
     leftOpen: s.boolean(), rightOpen: s.boolean(), bottomOpen: s.boolean()
   }) as Schema<Layout>),
   'providers.apiKeys': def(false, s.boolean()),
+  'providers.coordinator': def({ provider: 'claude', model: 'claude-opus-5-6' } as { provider: ProviderId; model: string }, s.object({
+    provider: s.oneOf('claude', 'codex', 'antigravity'), model: s.string(400, 1)
+  })),
   'providers.claude.enabled': def(true, s.boolean()),
   'providers.claude.path': def<string | null>(null, text()),
   'providers.claude.model': def<string | null>(null, text()),
@@ -73,6 +76,7 @@ export const settingDefs = {
   'tasks.perProvider': def(2, s.int(1, 4)),
   'tasks.timeoutMinutes': def(15, s.int(1, 90)),
   'tasks.fixRounds': def(1, s.int(0, 3)),
+  'tasks.goalRounds': def(5, s.int(1, 5)),
   'tasks.commandRounds': def(10, s.int(0, 10)),
   'tasks.crossReview': def(true, s.boolean()),
   'tasks.docs': def(false, s.boolean()),

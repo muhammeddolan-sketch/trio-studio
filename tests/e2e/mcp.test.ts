@@ -4,7 +4,7 @@ import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { oauthServer } from '../fakes/oauth.ts'
-import { ask, calls, openApp, openProject, until, type TestApp } from './app.ts'
+import { ask, calls, openApp, openProject, summaries, until, type TestApp } from './app.ts'
 
 let t: TestApp
 let remote: Awaited<ReturnType<typeof oauthServer>>
@@ -16,6 +16,8 @@ const define = (extra: string[] = []) => {
   const args = [fileURLToPath(new URL('../fakes/mcp.mjs', import.meta.url)), log()]
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { yanki: { command: process.execPath, args: [...args, ...extra] }, bozuk: { command: process.execPath, args: [...args, 'bozuk'] }, uzak: { type: 'http', url: remote.url } } }))
 }
+/** Uzmanın metni ekranda yalnız çalışırken durur; aracın sonucu ana asistana ulaştıysa çağrı tamamlanmıştır. */
+const delivered = (text: string) => until(() => summaries(t).some(p => p.includes(text)))
 const shot = (name: string) => process.env.TRIO_SHOTS ? t.page.screenshot({ path: path.join(process.env.TRIO_SHOTS, `mcp-${name}.png`) }) : null
 const openPage = async () => {
   await t.page.keyboard.press('Control+,')
@@ -55,7 +57,7 @@ test('çağrı onay kartında durur; izin verilince gider', async () => {
   await page.waitForTimeout(400)
   await shot('onay')
   await card.getByRole('button', { name: 'Çalıştır', exact: true }).click()
-  await page.locator('.message.reply', { hasText: 'YAZILDI elma' }).waitFor()
+  await delivered('YAZILDI elma')
   assert.deepEqual(served(), ['yaz elma'])
   assert.equal(await page.locator('.changes.waiting').count(), 0)
   await page.locator('.task-toggle').first().click()
@@ -68,7 +70,7 @@ test('"Bu görevde sorma" ikinci çağrıyı sormadan geçirir, ret gitmez', asy
   await ask(t, 'index.html dosyasını yeniden açıkla [mcp:yanki/yaz:{"metin":"bir"}] [mcp:yanki/yaz:{"metin":"iki"}] [mcp:yanki/oku:{"metin":"üç"}]')
   await page.locator('.changes.waiting', { hasText: 'yanki: yaz' }).first().getByRole('button', { name: 'Bu görevde sorma' }).click()
   await page.locator('.changes.waiting', { hasText: 'yanki: oku' }).first().getByRole('button', { name: 'Reddet' }).click()
-  await page.locator('.message.reply', { hasText: 'YAZILDI iki' }).waitFor()
+  await delivered('YAZILDI iki')
   assert.deepEqual(served(), ['yaz elma', 'yaz bir', 'yaz iki'])
 })
 
@@ -84,7 +86,7 @@ test('oturum isteyen sunucu düğmeyle tarayıcıdan açılır, oturum silinebil
   await row('uzak').getByText(/1 araç, 1 tanesi yalnız okur/).waitFor()
   await t.page.keyboard.press('Escape')
   await ask(t, 'index.html dosyasını açıkla [mcp:uzak/oku:{"metin":"armut"}]')
-  await t.page.locator('.message.reply', { hasText: 'UZAKTAN armut' }).waitFor()
+  await delivered('UZAKTAN armut')
   const stored = fs.readFileSync(path.join(t.dir, 'veri/veri/mcp-oturum.bin'), 'latin1')
   assert.ok(!/erisim|yenileme|client_id/.test(stored), 'oturum dosyası şifrelidir')
   await openPage()

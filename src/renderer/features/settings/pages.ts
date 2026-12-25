@@ -44,7 +44,8 @@ export const settingsPages: Record<SettingsPage, { label: string; icon: IconName
     { key: 'tasks.crossReview', label: 'Kodu başka asistan denetlesin', hint: 'Kod değişince farkı, yazandan başka bir asistan inceler. Şart bulduğu hata projeye yazılmadan düzeltilir. Her denetim ek kota kullanır.', type: 'switch' },
     { key: 'tasks.docs', label: 'Kod değişince belgeleri de güncelle', hint: 'Yazma görevlerinde asistandan ilgili belgeleri güncellemesini ister.', type: 'switch' },
     { key: 'tasks.parallel', label: 'Aynı anda en çok görev', type: 'number', min: 1, max: 6 }, { key: 'tasks.perProvider', label: 'Araç başına en çok çağrı', type: 'number', min: 1, max: 4 },
-    { key: 'tasks.timeoutMinutes', label: 'Adım süre sınırı', type: 'number', min: 1, max: 90, unit: 'dk' }, { key: 'tasks.fixRounds', label: 'Denetim hata bulursa düzeltme turu', type: 'number', min: 0, max: 3 }] },
+    { key: 'tasks.timeoutMinutes', label: 'Adım süre sınırı', type: 'number', min: 1, max: 90, unit: 'dk' }, { key: 'tasks.fixRounds', label: 'Denetim hata bulursa düzeltme turu', type: 'number', min: 0, max: 3 },
+    { key: 'tasks.goalRounds', label: 'Hedef tur sınırı', type: 'number', min: 1, max: 5 }] },
   editor: { label: 'Düzenleyici', icon: 'edit', prefix: 'editor', fields: [
     { key: 'editor.fontSize', label: 'Yazı boyutu', type: 'number', min: 9, max: 28, unit: 'px' }, { key: 'editor.wordWrap', label: 'Uzun satırı alta sar', type: 'switch' }] },
   terminal: { label: 'Terminal', icon: 'terminal', prefix: 'terminal', fields: [

@@ -14,7 +14,7 @@ import { openFile } from '../../stores/files.ts'
 import { UnsavedHint } from '../files/UnsavedHint.tsx'
 
 const slash: [name: string, hint: string][] = [
-  ['plan', 'Uygulamadan önce plan çıkar'], ['fix', 'Hatayı düzelt'], ['review', 'Kodu incele, dosya değiştirme'], ['test', 'Test yaz'], ['design', 'Arayüz önerisi al'],
+  ['plan', 'Uygulamadan önce plan çıkar'], ['goal', 'Hedefi uygula ve denetle'], ['fix', 'Hatayı düzelt'], ['review', 'Kodu incele, dosya değiştirme'], ['test', 'Test yaz'], ['design', 'Arayüz önerisi al'],
   ['summary', 'Sohbeti özetle'], ['memory', 'Proje hafızasına karar ekle'], ['undo', 'Bu sohbetin son değişikliğini geri al'], ['clear', 'Yeni sohbet başlat']
 ]
 interface Suggestion { insert: string; label: string; hint: string; provider?: ProviderId; icon?: IconName }
@@ -48,6 +48,7 @@ export function Composer({ mode }: { mode: Mode }) {
   const agents = app.use(s => s.agents)
   const teams = app.use(s => s.teams)
   const providers = app.use(s => s.providers)
+  const coordinator = app.use(s => s.settings['providers.coordinator'])
   const running = app.use(s => s.tasks.find(t => t.conversationId === s.conversationId && busyStatuses.includes(t.status)))
   const input = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
@@ -72,7 +73,7 @@ export function Composer({ mode }: { mode: Mode }) {
       if (live) setPlan({ route, files })
     })().catch(() => { if (live) setPlan(null) })
     return () => { live = false }
-  }, [request, project.id, conversationId, agents, teams, blocked])
+  }, [request, project.id, conversationId, agents, teams, coordinator, blocked])
 
   // ── @ ve / tamamlama ──
   const before = text.slice(0, caret)
@@ -184,7 +185,7 @@ export function Composer({ mode }: { mode: Mode }) {
         <input ref={picker} type="file" multiple hidden onChange={e => { void attachDropped([...e.target.files!]); e.target.value = '' }} />
         <Select label="Kim çalışsın" className="who" value={who} options={whoOptions} onChange={choose} />
         {modelOf && models.length > 0 && <Select label="Model" className="model" value={model} onChange={v => editDraft({ model: v, ...(v && !agentId ? { provider: modelOf, teamId: null } : v && !agents.find(a => a.id === agentId)?.provider ? { provider: modelOf } : {}) })} options={[{ value: null as string | null, label: single && !model ? `Otomatik: ${models.find(m => m.id === single.model)?.name ?? single.model ?? 'aracın modeli'}` : 'Otomatik model' }, ...models.map(m => ({ value: m.id, label: m.name, hint: m.group }))]} />}
-        <Select label="Efor" className="model" value={effort} onChange={v => editDraft({ effort: v })} options={[{ value: null as Effort | null, label: single && !effort ? `Otomatik efor: ${effortNames[single.effort].toLocaleLowerCase('tr')}` : 'Otomatik efor', hint: 'İşin ağırlığına göre' }, ...efforts.map(e => ({ value: e as Effort | null, label: `${effortNames[e]} efor` }))]} />
+        <Select label="Efor" className="model" value={effort} onChange={v => editDraft({ effort: v })} options={[{ value: null as Effort | null, label: 'Otomatik efor' }, ...efforts.map(e => ({ value: e as Effort | null, label: `${effortNames[e]} efor` }))]} />
         <span className="grow" />
         {running && !ready ? <IconButton icon="stop" className="send stop" label="Durdur" onClick={() => attempt(() => call('tasks.cancel', { id: running.id }))} />
           : <IconButton icon="send" className="send" label={running ? 'Sıraya ekle' : 'Gönder'} disabled={!ready} onClick={() => void send()} />}

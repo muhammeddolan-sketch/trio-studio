@@ -1,4 +1,4 @@
-import type { MemoryCategory } from '../../shared/types/domain.ts'
+import type { MemoryCategory, TaskChoice } from '../../shared/types/domain.ts'
 import { oneLine } from '../../shared/text.ts'
 
 export interface FileBlock {
@@ -10,6 +10,7 @@ export interface FileBlock {
 export interface Requests {
   commands: { command: string; reason: string }[]
   memories: { category: MemoryCategory; content: string }[]
+  choice?: TaskChoice
 }
 
 const memoryNames: Record<string, MemoryCategory> = {
@@ -68,10 +69,24 @@ export function applyBlock(block: FileBlock, current: string | null) {
 /** Modelin bıraktığı istekler. Hiçbiri kendiliğinden çalışmaz; izin kapısına gider. */
 export function parseRequests(text: string): { text: string; requests: Requests } {
   const requests: Requests = { commands: [], memories: [] }
-  const clean = text.replace(/```trio-(istek|hafiza)\s*\n([\s\S]*?)```/g, (_, kind: string, body: string) => {
+  const clean = text.replace(/```trio-(istek|hafiza|soru)\s*\n([\s\S]*?)```/g, (_, kind: string, body: string) => {
+    if (kind === 'soru') {
+      try {
+        const item = JSON.parse(body)
+        const label = (value: unknown, max: number): value is string => typeof value === 'string' && value.trim().length > 0 && value.length <= max
+        if (label(item?.soru, 400) && Array.isArray(item.secenekler) && item.secenekler.length >= 2 && item.secenekler.length <= 4
+          && item.secenekler.every((option: unknown) => label(option, 150))
+          && Number.isInteger(item.oneri) && item.oneri >= 1 && item.oneri <= item.secenekler.length) {
+          const options: string[] = item.secenekler.map(oneLine)
+          if (new Set(options).size === options.length) requests.choice ??= { question: oneLine(item.soru), options, recommended: item.oneri - 1 }
+        }
+      } catch { /* Geçersiz seçim kartı gösterilmez. */ }
+      return ''
+    }
     for (const line of body.split('\n').filter(l => l.trim())) {
       let item: any
       try { item = JSON.parse(line) } catch { continue }
+      if (!item || typeof item !== 'object') continue
       if (kind === 'istek' && typeof item.komut === 'string') {
         const command = item.komut.trim()
         if (command && command.length <= 500 && !/[\r\n\u0000]/.test(command)) requests.commands.push({ command, reason: oneLine(String(item.neden ?? '')).slice(0, 300) })

@@ -17,7 +17,7 @@ export class Permissions {
     this.#settings = settings
   }
 
-  verdict(project: Project, action: ActionKind): Verdict {
+  verdict(project: Project, action: ActionKind, risk?: Approval['risk']): Verdict {
     const autonomy = project.settings.autonomy === 'inherit' ? this.#settings.get('permissions.autonomy') : project.settings.autonomy
     if (autonomy === 'readonly' || (autonomy === 'custom' && project.settings.denied?.some(kind => kind === action))) return 'deny'
     switch (action) {
@@ -25,18 +25,27 @@ export class Permissions {
       case 'package.install':
       case 'package.remove': {
         const policy = this.#settings.get(`permissions.${action}`)
-        return autonomy === 'trusted' && policy !== 'deny' ? 'allow' : policy
+        if (policy === 'deny') return policy
+        if (autonomy === 'full') return 'allow'
+        if (autonomy === 'limited') return risk === 'normal' ? 'allow' : 'ask'
+        return policy
       }
       case 'file.create':
       case 'file.modify': return autonomy === 'ask' || autonomy === 'custom' ? 'ask' : 'allow'
       case 'file.delete': {
         const verdict = this.#settings.get('permissions.file.delete')
+        if (verdict === 'deny') return verdict
+        if (autonomy === 'full' || autonomy === 'limited') return autonomy === 'full' ? 'allow' : 'ask'
         return verdict === 'allow' && (autonomy === 'ask' || autonomy === 'custom') ? 'ask' : verdict
       }
       case 'obsidian.write': return this.#settings.get('obsidian.autoWrite') ? 'allow' : 'ask'
       case 'git.commit':
-      case 'mcp.call': return 'ask'
-      case 'git.push': return this.#settings.get('permissions.git.push')
+      case 'mcp.call': return autonomy === 'full' ? 'allow' : 'ask'
+      case 'git.push': {
+        const policy = this.#settings.get('permissions.git.push')
+        if (policy === 'deny') return policy
+        return autonomy === 'full' ? 'allow' : autonomy === 'limited' ? 'ask' : policy
+      }
       default: return 'deny'
     }
   }
@@ -97,10 +106,18 @@ export const mcpVerdict = (mode: 'ask' | 'read', readOnly: boolean | undefined):
 /** Komutu izin türüne ayırır. Emin olunamayan her şey yüksek riskli komuttur. */
 export function classifyCommand(command: string): { action: ActionKind; risk: Approval['risk'] } {
   const c = command.trim().toLowerCase()
-  const chained = /[;&|<>`\n]|\$\(/.test(c)
-  if (/\bgit\b[^;&|]*\spush\b/.test(c)) return { action: 'git.push', risk: 'high' }
-  if (/\b(npm|pnpm|yarn|bun)\s+(un|uninstall|remove|rm|r)\b|\bpip3?\s+uninstall\b|\bcargo\s+remove\b/.test(c)) return { action: 'package.remove', risk: chained ? 'high' : 'normal' }
-  if (/\b(npm|pnpm|yarn|bun)\s+(i|install|add|ci)\b|\byarn\s*$|\bpip3?\s+install\b|\bcargo\s+(add|install)\b|\bgo\s+get\b|\b(winget|choco|scoop)\s+install\b/.test(c)) return { action: 'package.install', risk: chained || /\s-g\b|--global|winget|choco|scoop/.test(c) ? 'high' : 'normal' }
-  const safe = /^((npm|pnpm|yarn|bun)(\s+run)?\s+(test|lint|build|check|typecheck|format)\b|npx\s+(tsc|vitest|jest|eslint)\b|node\s+--test\b|pytest\b|cargo\s+(test|check|build|clippy)\b|go\s+(test|vet|build)\b|dotnet\s+(test|build)\b|tsc\b)/.test(c)
-  return { action: 'command.run', risk: safe && !chained ? 'normal' : 'high' }
+  const chained = /[;&|<>`\r\n%!^()"']/.test(c)
+  if (/\bgit(?:\.exe)?\b[^;&|]*\spush\b/.test(c)) return { action: 'git.push', risk: 'high' }
+  const parts = c.split(/[ \t]+/)
+  const [manager, verb, pkg] = parts
+  const node = ['npm', 'pnpm', 'yarn', 'bun'].includes(manager!)
+  const registry = parts.length === 3 && /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(?:@[\d~^][\d.a-z~^-]*)?$/.test(pkg ?? '')
+    && !/\.(tgz|tar|tar\.gz)$/.test(pkg ?? '') && !chained
+  if ((node && /^(un|uninstall|remove|rm|r)$/.test(verb ?? '')) || /^(pip3? uninstall|cargo remove)\b/.test(c)) return { action: 'package.remove', risk: node && registry ? 'normal' : 'high' }
+  if ((node && /^(i|install|add|ci)$/.test(verb ?? '')) || /^(yarn$|pip3? install\b|cargo (add|install)\b|go get\b|(winget|choco|scoop) install\b)/.test(c)) {
+    const local = (node && verb !== 'ci' && registry) || /^(npm (i|install|ci)|pnpm install|yarn( install)?|bun install)$/.test(c)
+    return { action: 'package.install', risk: local ? 'normal' : 'high' }
+  }
+  const safe = /^((npm|pnpm|yarn|bun)( run)? (test|lint|build|check|typecheck|format)|node --test|pytest|cargo (test|check|build|clippy)|go (test|vet|build)( \.\/\.\.\.)?|dotnet (test|build)|tsc)$/.test(c)
+  return { action: 'command.run', risk: safe ? 'normal' : 'high' }
 }

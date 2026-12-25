@@ -16,7 +16,7 @@ export interface ProjectSettings {
   excludes: string[]
   verify: VerifyCommand[]
   obsidianPage: string | null
-  autonomy: 'inherit' | 'controlled' | 'ask' | 'trusted' | 'readonly' | 'custom'
+  autonomy: 'inherit' | 'controlled' | 'ask' | 'full' | 'limited' | 'readonly' | 'custom'
   denied?: (typeof projectDenyActions)[number][]
 }
 
@@ -114,6 +114,7 @@ export interface RouteStep {
   agentId: string
   kind: StepKind
   stage: number
+  coordinator?: boolean
   provider?: ProviderId | null
   model?: string | null
   weight?: Weight
@@ -156,6 +157,9 @@ export interface TaskStep {
 }
 
 export interface Task {
+  choice?: (TaskChoice & { stepId: string }) | null
+  planReady?: boolean
+  verifySuggestion?: string | null
   id: string
   projectId: string
   conversationId: string
@@ -175,6 +179,12 @@ export interface Task {
   attempt: number
   dependsOn: string[]
   steps: TaskStep[]
+}
+
+export interface TaskChoice {
+  question: string
+  options: string[]
+  recommended: number
 }
 
 export interface SendInput {

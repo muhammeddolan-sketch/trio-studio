@@ -38,6 +38,15 @@ test('istek doğru uzmana gider, basit iş ekip çalıştırmaz', () => {
     'tamam bunları yapmaya başla sırayla': 'code true backend',
     'hadi başla': 'code true backend',
     'Testleri düzeltmeye başla': 'code true backend',
+    'tamam bu sorunlarıda çöz sonra canlıya alalım yeni sürümü': 'code true backend',
+    'Giriş ekranındaki sorunu çözün': 'code true frontend',
+    'Hataları incele ve çöz': 'code true backend',
+    'Bu sorunu nasıl çözerim?': 'research false architect',
+    'Ekran çözünürlüğü kaç?': 'research false architect',
+    'Bu planı uygula': 'code true backend',
+    'Planla ve yapmaya başla': 'code true backend',
+    'Planlamaya başla': 'plan false manager',
+    '/goal API hatasını düzelt': 'code true backend',
     'Oyun ne zaman başladı?': 'chat false chat',
     'Butonu düzeltir misin?': 'code true frontend',
     'performans sorunlarını incele': 'review false performance',
@@ -183,6 +192,22 @@ test('kota eşikleri: normal, ekonomik, alternatif, koruma, bitti', () => {
   assert.equal(choose({ agent: developer, weight: 'medium', models: () => [], quotas: [quota('codex', 0), quota('claude', 90)], settings: off, usable: () => true }).action, 'wait')
 })
 
+test('ana asistan kapalıyken tek yedeğin kota yenilenme saati korunur', () => {
+  const resetAt = now + 60_000
+  const select = (left: number, failed: boolean) => choose({
+    agent: agents.list().find(a => a.builtinKey === 'chat')!, kind: 'chat', coordinator: true,
+    forced: 'claude', weight: 'light', models: id => models[id], settings: t.settings.all(),
+    usable: id => id === 'codex', exclude: failed ? new Set<ProviderId>(['codex']) : undefined,
+    quotas: [quota('codex', left, '', resetAt)], now
+  })
+  const waiting = select(0, true)
+  assert.deepEqual([waiting.action, waiting.provider, waiting.resetAt], ['wait', 'codex', resetAt])
+  assert.equal(select(0, false).action, 'wait')
+  assert.equal(select(2, true).action, 'none', 'gösterge sıfır değilse erken yeniden denenmez')
+  const ready = select(100, false)
+  assert.deepEqual([ready.action, ready.provider, ready.effort], ['run', 'codex', 'medium'])
+})
+
 test('asistanı seçilmemiş uzman işe ve kalan kotaya göre dağılır', () => {
   const who = (kind: StepKind, codex: number, claude: number, antigravity: number, extra = {}) => choose({
     agent: agents.list().find(a => a.builtinKey === 'backend')!, kind, weight: 'medium', models: id => models[id],
@@ -256,10 +281,20 @@ test('izin kapısı ve komut sınıfları', () => {
   const project = t.projects.get(t.project.id)
   assert.equal(p.verdict(project, 'file.modify'), 'allow')
   assert.equal(p.verdict(project, 'file.delete'), 'ask')
-  const trusted = { ...project, settings: { ...project.settings, autonomy: 'trusted' as const } }
-  for (const action of ['command.run', 'package.install', 'package.remove'] as const) assert.equal(p.verdict(trusted, action), 'allow')
-  assert.equal(p.verdict(trusted, 'git.push'), 'ask')
-  assert.equal(p.verdict(trusted, 'file.delete'), 'ask')
+  const limited = { ...project, settings: { ...project.settings, autonomy: 'limited' as const } }
+  const full = { ...project, settings: { ...project.settings, autonomy: 'full' as const } }
+  for (const action of ['command.run', 'package.install', 'package.remove'] as const) {
+    assert.equal(p.verdict(limited, action, 'normal'), 'allow')
+    assert.equal(p.verdict(limited, action, 'high'), 'ask')
+    assert.equal(p.verdict(full, action, 'high'), 'allow')
+  }
+  for (const action of ['git.push', 'file.delete', 'mcp.call'] as const) {
+    assert.equal(p.verdict(limited, action), 'ask')
+    assert.equal(p.verdict(full, action), 'allow')
+  }
+  t.settings.set('permissions.git.push', 'deny')
+  assert.equal(p.verdict(full, 'git.push'), 'deny')
+  t.settings.set('permissions.git.push', 'ask')
   assert.equal(p.verdict({ ...project, settings: { ...project.settings, autonomy: 'ask' } }, 'file.create'), 'ask')
   for (const a of ['package.install', 'command.run', 'git.push', 'obsidian.write', 'git.commit'] as const) assert.equal(p.verdict(project, a), 'ask', a)
   const approval = p.request({ projectId: project.id, action: 'command.run', title: 'x', details: ['npm test'] })
@@ -267,7 +302,9 @@ test('izin kapısı ve komut sınıfları', () => {
   assert.throws(() => p.settle(approval.id, 'approved'), /sonuçlandı/)
   const kinds: Record<string, string> = {
     'npm install zod': 'package.install normal', 'npm i -g x': 'package.install high', 'npm uninstall zod': 'package.remove normal', 'git -C a push': 'git.push high',
-    'npm test': 'command.run normal', 'npm test && del /s /q C:\\': 'command.run high', 'del a.txt': 'command.run high', 'npx tsc --noEmit': 'command.run normal', 'npm install a & calc': 'package.install high'
+    'npm test': 'command.run normal', 'npm test && del /s /q C:\\': 'command.run high', 'del a.txt': 'command.run high', 'npx tsc --noEmit': 'command.run high', 'npm install a & calc': 'package.install high',
+    'npm run build:deploy': 'command.run high', 'echo npm install a': 'command.run high', 'npm install a.tgz': 'package.install high',
+    'npm run check': 'command.run normal', 'npm install --global a': 'package.install high'
   }
   for (const [c, k] of Object.entries(kinds)) { const r = classifyCommand(c); assert.equal(`${r.action} ${r.risk}`, k, c) }
 })

@@ -30,6 +30,9 @@ export interface PromptInput {
   previous: { name: string; text: string }[]
   diff: string | null
   problem: string | null
+  approvedPlan?: string | null
+  assignment?: string
+  goalCheck?: boolean
   /** Uzmanın önceki turda çıkardığı iş listesi. */
   plan: PlanItem[]
   images: string[]
@@ -68,7 +71,7 @@ dosyada bir kez geçen, birebir aynı satırlar
 yerine gelecek satırlar
 @@trio son
 Yeni dosya için "@@trio dosya yol" ile tam içeriği yaz ve "@@trio son" ile bitir. Silmek için tek satır: "@@trio sil yol".` : ''}`
-  const requests = write || p.kind === 'plan' ? `Paket kurmak, test, derleme veya projeyi etkileyen başka bir komut gerekiyorsa kendin çalıştırma. Uygulama görev içinde onay sorar. Bu aşamada sonuç özeti veya onay sorusu yazma. Komutu Windows cmd biçiminde şu blokla iste:
+  const requests = write || p.kind === 'plan' ? `Paket kurmak, test, derleme veya projeyi etkileyen başka bir komut gerekiyorsa kendin çalıştırma. Uygulama proje iznini denetler. Komutu Windows cmd biçiminde şu blokla iste:
 \`\`\`trio-istek
 {"komut":"npm install ornek","neden":"kısa gerekçe"}
 \`\`\`
@@ -77,6 +80,10 @@ Projede kalıcı olarak bilinmesi gereken yeni bir karar veya çözüm çıktıy
 {"tur":"karar","metin":"tek cümle"}
 \`\`\`
 Türler: amac, mimari, teknoloji, tasarim, standart, tercih, karar, cozum, sorun, yapilacak.` : null
+  const choice = write || p.kind === 'plan' ? `Yalnızca kullanıcının kararı gerekli olduğunda 2–4 seçenek sun. Öneri 1'den başlayan seçenek numarasıdır. Karar verilene dek bu karara bağlı değişiklikleri yapma.
+\`\`\`trio-soru
+{"soru":"Karar nedir?","secenekler":["Birinci seçenek","İkinci seçenek"],"oneri":1}
+\`\`\`` : null
   const skill = p.skill && `Kullanıcı bu göreve şu yönergeyi seçti; isteği buna göre yap. ${p.skill.dir
     ? `Dosyaları ${p.skill.dir}/ içinde, yönergedeki göreli yolları oradan aç. Betik çalıştırmak gerekirse kendin çalıştırma, komut olarak iste ve "${p.skill.source}" yolunu kullan.`
     : 'Skill klasöründeki başka dosyayı açamazsın.'}
@@ -98,12 +105,14 @@ ${clip(p.servers.flatMap(s => s.tools.map(t => `- ServerName "${s.name}", ToolNa
 - ikinci iş
 \`\`\`
 Bir maddeye başlarken tek satır "TRIO-ADIM: 1" gibi numarasını, hepsi gerçekten bitince "TRIO-ADIM: BİTTİ" yaz. Yapmadığın maddeyi bitmiş gösterme. Tek adımlık işte liste yazma.`
-  const verdict = p.kind === 'review' && p.diff ? 'Son satıra yalnız birini yaz: "TRIO-SONUÇ: ONAY" veya düzeltilmesi şart bir hata varsa "TRIO-SONUÇ: DÜZELT".' : null
+  const verdict = p.goalCheck
+    ? 'Mevcut projeyi ve doğrulama sonuçlarını asıl hedefe göre denetle. Gerçekleşmeyen veya doğrulanamayan maddeleri belirt. Son satıra yalnız birini yaz: "TRIO-HEDEF: TAMAM" veya "TRIO-HEDEF: EKSİK".'
+    : p.kind === 'review' && p.diff ? 'Son satıra yalnız birini yaz: "TRIO-SONUÇ: ONAY" veya düzeltilmesi şart bir hata varsa "TRIO-SONUÇ: DÜZELT".' : null
 
   return [
     boundary,
     section(`Rolün: ${p.agent.name}`, [p.agent.instructions, tasks[p.kind]].join('\n')),
-    section('Çalışma biçimi', [how, plan, requests, verdict].filter(Boolean).join('\n\n')),
+    section('Çalışma biçimi', [how, plan, requests, choice, verdict].filter(Boolean).join('\n\n')),
     section('Proje kuralları', p.rules && clip(p.rules, 6000)),
     section('Proje hafızası', p.memories.map(m => `- (${categoryNames[m.category]}) ${m.content}`).join('\n')),
     section('Notlardan', p.notes),
@@ -112,6 +121,8 @@ Bir maddeye başlarken tek satır "TRIO-ADIM: 1" gibi numarasını, hepsi gerçe
     section('MCP sunucuları', mcp),
     section('Önceki konuşma', p.history.map(m => `${m.role === 'user' ? 'Kullanıcı' : m.agentName ?? 'Asistan'}: ${clip(m.content, 1500)}`).join('\n\n')),
     section('Önceki adımlar', p.previous.map(s => `### ${s.name}\n${clip(s.text, 6000)}`).join('\n\n')),
+    section('Uygulanacak plan', p.approvedPlan),
+    section('Ana asistanın iş bölümü', p.assignment),
     section('Yapılan değişiklikler', p.diff),
     section('Ekler', [...p.images.map(i => `- Görsel: ${i}`), ...p.attachments.map(a => `### ${a.name}\n${a.content}`)].join('\n')),
     section(p.tools ? 'Önce bak' : 'Dosyalar', p.tools

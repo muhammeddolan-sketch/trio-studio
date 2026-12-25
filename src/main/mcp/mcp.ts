@@ -26,6 +26,7 @@ export interface McpDeps {
 }
 interface OpenInput {
   project: Project
+  currentProject?: () => Project
   provider: ProviderId
   taskId: string
   signal: AbortSignal
@@ -204,7 +205,10 @@ export class Mcp {
   async #refusal(session: Session, target: Pick<Target, 'id' | 'name' | 'mode'>, tool: string, hints: ToolHints, args: Record<string, unknown>, signal: AbortSignal) {
     const { input } = session
     const key = `${target.id} ${tool}`
-    if (input.trusted.has(key) || mcpVerdict(target.mode, hints.readOnlyHint) === 'allow') return null
+    const verdict = () => this.#d.permissions.verdict(input.currentProject?.() ?? input.project, 'mcp.call')
+    const policy = verdict()
+    if (policy === 'deny') return 'Proje izinleri MCP çağrısını engelliyor.'
+    if (policy === 'allow' || input.trusted.has(key) || mcpVerdict(target.mode, hints.readOnlyHint && !hints.destructiveHint) === 'allow') return null
     const shown = JSON.stringify(args, null, 2)
     const { approval, answer } = this.#d.permissions.ask({
       projectId: input.project.id, taskId: input.taskId, action: 'mcp.call', title: `${target.name}: ${tool}`,
@@ -214,6 +218,7 @@ export class Mcp {
     session.waiting++
     const { approved, always } = await answer
     session.waiting--
+    if (verdict() === 'deny') return 'Proje izinleri MCP çağrısını engelliyor.'
     if (always) input.trusted.add(key)
     return approved ? null : 'Kullanıcı bu çağrıya izin vermedi. Aynı çağrıyı yineleme; onsuz devam et veya neyin eksik kaldığını söyle.'
   }

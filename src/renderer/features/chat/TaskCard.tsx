@@ -118,10 +118,34 @@ export function TaskOutcome({ task }: { task: Task }) {
   const checkpoints = useMemo(() => all.filter(c => c.taskId === task.id && c.kind === 'task'), [all, task.id])
   const mine = approvals.filter(a => a.taskId === task.id && !a.action.startsWith('file.'))
   const act = (channel: 'tasks.retry' | 'tasks.resume' | 'tasks.cancel') => attempt(() => call(channel, { id: task.id }))
+  const choice = task.status === 'approval' ? task.choice : null
+  const [busy, setBusy] = useState(false)
+  const decide = async (action: () => Promise<unknown>) => {
+    setBusy(true)
+    try { await attempt(action) } finally { setBusy(false) }
+  }
   return <>
     {task.error && <div className="notice bad"><Icon name="alert" /><span className="grow">{task.error}</span></div>}
     {checkpoints.map(c => <Changes key={c.id} checkpoint={c} />)}
     {mine.map(a => <ApprovalCard key={a.id} approval={a} />)}
+    {choice && <section className="changes waiting">
+      <header><b>{choice.question}</b></header>
+      <div className="inline wrap">{choice.options.map((option, index) => <Button key={option} small disabled={busy} look={index === choice.recommended ? 'primary' : 'ghost'}
+        onClick={() => decide(() => call('tasks.choose', { id: task.id, stepId: choice.stepId, option: index }))}>{option}{index === choice.recommended && ' (önerilen)'}</Button>)}
+        <Button small look="ghost" disabled={busy} onClick={() => act('tasks.cancel')}>Görevi iptal et</Button>
+      </div>
+    </section>}
+    {task.status === 'succeeded' && <div className="inline wrap">
+      {task.planReady && <><Button small look="primary" disabled={busy} onClick={() => decide(() => call('tasks.plan', { id: task.id, apply: true }))}>Uygula</Button>
+        <Button small look="ghost" disabled={busy} onClick={() => decide(() => call('tasks.plan', { id: task.id, apply: false }))}>Vazgeç</Button></>}
+      <Button small look="ghost" icon="refresh" disabled={busy} onClick={() => decide(() => call('tasks.rerun', { id: task.id }))}>Görevi yeniden çalıştır</Button>
+    </div>}
+    {task.status === 'succeeded' && task.verifySuggestion && <section className="changes">
+      <header><b>Otomatik doğrulama önerisi</b></header>
+      <p><code>{task.verifySuggestion}</code> sonraki dosya değişikliklerinden sonra çalıştırılsın mı?</p>
+      <div className="inline wrap"><Button small disabled={busy} onClick={() => decide(() => call('tasks.verifySuggestion', { id: task.id, approve: true }))}>Etkinleştir</Button>
+        <Button small look="ghost" disabled={busy} onClick={() => decide(() => call('tasks.verifySuggestion', { id: task.id, approve: false }))}>Geç</Button></div>
+    </section>}
     {['failed', 'cancelled', 'quota', 'paused', 'recovery'].includes(task.status) && <div className="inline wrap">
       {['failed', 'cancelled'].includes(task.status) ? <Button small icon="refresh" onClick={() => act('tasks.retry')}>Yeniden dene</Button>
         : <><Button small icon="play" onClick={() => act('tasks.resume')}>{task.status === 'quota' ? 'Şimdi dene' : 'Sürdür'}</Button><Button small look="ghost" onClick={() => act('tasks.cancel')}>İptal et</Button></>}

@@ -66,7 +66,18 @@ export function createStudio(options: StudioOptions) {
   const engine = new Engine({
     db, bus, settings, projects, conversations, agents, memory, checkpoints, permissions, providers, workspaces, indexer, processes, skills, mcp,
     attachmentPath: a => attachments.path(a), notes: (project, text) => obsidian.context(project, text),
-    finished: (_task: Task, _checkpoints: Checkpoint[]) => {}, notify: options.notify, emptyDir: at('bos')
+    finished: (task: Task, completed: Checkpoint[]) => {
+      if (!task.route.write || !settings.get('obsidian.enabled')) return
+      const project = projects.get(task.projectId)
+      if (!project.settings.obsidianPage || permissions.verdict(project, 'obsidian.write') === 'deny') return
+      const changed = new Set(completed.flatMap(c => c.files.filter(f => f.status === 'applied').map(f => f.path)))
+      const result = conversations.message(task.replyId).content
+      try {
+        obsidian.queueTaskResult(project, `${task.title}. ${changed.size} dosya değişti. ${task.note ?? ''} ${result}`)
+      } catch (error) {
+        bus.emit({ type: 'toast', kind: 'info', text: `Görev sonucu Obsidian'a eklenemedi. ${(error as Error).message}` })
+      }
+    }, notify: options.notify, emptyDir: at('bos')
   })
   let hourly: NodeJS.Timeout | undefined
 

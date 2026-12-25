@@ -257,8 +257,8 @@ else {
         buttons: ['Vazgeç', 'Uygula'], defaultId: 0, cancelId: 0
       }) === 1,
       confirmTrust: folder => dialog.showMessageBoxSync({
-        type: 'warning', message: 'Bu projede komutlara tam izin verilsin mi?',
-        detail: `${folder}\nModelin önerdiği komutlar ve paket işlemleri tekrar sorulmadan Windows hesabınızla çalışır. Proje dışındaki dosyalar da değişebilir veya silinebilir. Yalnızca güvendiğiniz projelerde açın.`,
+        type: 'warning', message: 'Bu projeye tam izin verilsin mi?',
+        detail: `${folder}\nKomutlar, silme, push ve MCP işlemleri yeniden onay alınmadan çalışabilir. Komutlar Windows hesabınızla çalışır ve proje dışındaki dosyaları etkileyebilir. Genel izin yasakları geçerlidir.`,
         buttons: ['Vazgeç', 'Tam izin ver'], defaultId: 0, cancelId: 0, noLink: true
       }) === 1,
       pickFolder: async (title, from) => {

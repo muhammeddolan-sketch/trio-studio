@@ -12,6 +12,12 @@ interface Row {
 
 const defaults: ProjectSettings = { excludes: [], verify: [], obsidianPage: null, autonomy: 'inherit' }
 
+function readSettings(raw: string): ProjectSettings {
+  type Saved = Omit<Partial<ProjectSettings>, 'autonomy'> & { autonomy?: ProjectSettings['autonomy'] | 'trusted' }
+  const { autonomy, ...settings } = parse<Saved | null>(raw, {}) ?? {}
+  return { ...defaults, ...settings, autonomy: autonomy === 'trusted' ? 'limited' : autonomy ?? defaults.autonomy }
+}
+
 export class Projects {
   readonly #db: Db
   readonly #bus: Bus
@@ -20,7 +26,7 @@ export class Projects {
   #map = (row: Row): Project => ({
     id: row.id, name: row.name, path: row.path, favorite: !!row.favorite, archivedAt: row.archived_at,
     createdAt: row.created_at, openedAt: row.opened_at, missing: !fs.existsSync(row.path),
-    settings: { ...defaults, ...parse<Partial<ProjectSettings>>(row.settings, {}) }
+    settings: readSettings(row.settings)
   })
   #changed() { this.#bus.emit({ type: 'projects' }) }
 
@@ -88,7 +94,7 @@ export class Projects {
     const other = this.#db.get<Row>('SELECT * FROM projects WHERE path_key=? AND id<>?', root.toLowerCase(), id)
     if (other) throw new Error(`Bu klasör "${other.name}" projesine bağlı.`)
     const { settings } = this.get(id)
-    if (settings.autonomy === 'trusted') settings.autonomy = 'inherit'
+    if (settings.autonomy === 'full' || settings.autonomy === 'limited') settings.autonomy = 'inherit'
     this.#db.update('projects', id, { path: root, path_key: root.toLowerCase(), settings: JSON.stringify(settings) })
     this.#changed()
     return this.get(id)

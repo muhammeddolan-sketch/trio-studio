@@ -21,6 +21,7 @@ const sectionNames: Record<'decision' | 'measurement', { find: RegExp; create: s
   decision: { find: /^##\s+.*karar/i, create: '## Kararlar' },
   measurement: { find: /^##\s+.*ölçüm/i, create: '## Ölçüm' }
 }
+const statusLimit = 240
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
 /** Kasa kuralı: Kayıt ve proje sayfasına düz metin yazılır; bağ kurmak dal kurallarını bozabilir. */
@@ -168,24 +169,38 @@ export class Obsidian {
     return this.#map(row)
   }
 
+  /** Görev sonucu, otomatik yazma açıkken de kullanıcı onayını bekler. */
+  queueTaskResult(project: Project, text: string) {
+    const summary = clip(plainNote(text, Infinity), statusLimit)
+    return this.queue(project, 'status', summary, true)
+  }
+
   /** Aynı metin aynı projede ikinci kez kaydedilmez. */
-  queue(project: Project, kind: NoteKind, text: string) {
+  queue(project: Project, kind: NoteKind, text: string, requireApproval = false) {
+    const verdict = this.#permissions.verdict(project, 'obsidian.write')
+    if (verdict === 'deny') throw new Error('Proje izinleri Obsidian yazımını engelliyor.')
     this.#vault()
     const page = this.#page(project)
-    const content = plainNote(text, kind === 'next' || kind === 'status' ? 240 : 600)
+    const content = plainNote(text, kind === 'next' || kind === 'status' ? statusLimit : 600)
     const hash = createHash('sha256').update(kind + fold(content)).digest('hex')
-    const same = this.#db.get<{ id: string; status: string }>('SELECT id,status FROM obsidian_sync WHERE project_id=? AND content_hash=?', project.id, hash)
+    const same = this.#db.get<{ id: string; status: string; page: string }>('SELECT id,status,page FROM obsidian_sync WHERE project_id=? AND content_hash=?', project.id, hash)
     if (same?.status === 'written') throw new Error('Bu not daha önce yazılmış.')
-    const id = same?.id ?? newId()
-    if (same) this.#db.update('obsidian_sync', id, { status: 'pending', error: null })
+    // Sayfa değiştiyse eski onay yeni sayfaya yazamasın.
+    const id = same?.page === page.name ? same.id : newId()
+    if (same) this.#db.update('obsidian_sync', same.id, {
+      ...(id !== same.id ? { id, page: page.name, content, created_at: Date.now() } : {}),
+      status: 'pending', error: null
+    })
     else this.#db.insert('obsidian_sync', { id, project_id: project.id, kind, page: page.name, content, content_hash: hash, status: 'pending', created_at: Date.now() })
-    if (this.#permissions.verdict(project, 'obsidian.write') === 'allow') return this.write(project, id)
+    if (!requireApproval && verdict === 'allow') return this.write(project, id)
     this.#bus.emit({ type: 'memories', projectId: project.id })
     return this.#get(id)
   }
 
   write(project: Project, id: string) {
     const record = this.#get(id)
+    if (record.projectId !== project.id || record.page !== project.settings.obsidianPage) throw new Error('Not bu takip sayfasına ait değil.')
+    if (this.#permissions.verdict(project, 'obsidian.write') === 'deny') throw new Error('Proje izinleri Obsidian yazımını engelliyor.')
     if (record.status === 'written') return record
     try {
       const vault = this.#vault()

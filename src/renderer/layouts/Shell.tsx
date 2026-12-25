@@ -108,7 +108,10 @@ export function Shell() {
 
   if (!ready) return <div className="shell"><Titlebar mode={mode} /><Loading label="Açılıyor" /></div>
   const split = (key: 'left' | 'right' | 'bottom', value: number, label: string) => <Splitter key={key} name={key} value={value} label={label} onDrag={v => setDrag({ [key]: v })}
-    onEnd={v => { void saveSetting('appearance.layout', { ...saved, [key]: v }); setDrag({}) }} />
+    onEnd={v => {
+      if (v !== undefined) void saveSetting('appearance.layout', { ...saved, [key]: v })
+      setDrag({})
+    }} />
   const visible = (name: Page) => mode === 'narrow' && projectId ? page === name : true
 
   return <div className="shell" data-mode={mode} style={{ '--left': `${left}px`, '--right': `${right}px`, '--bottom': `${bottom}px` } as CSSProperties}>
@@ -152,10 +155,24 @@ function Views() {
   }
 }
 
-function Splitter({ name, value, label, onDrag, onEnd }: { name: 'left' | 'right' | 'bottom'; value: number; label: string; onDrag: (value: number) => void; onEnd: (value: number) => void }) {
-  const start = useRef<{ at: number; value: number; now: number } | null>(null)
+function Splitter({ name, value, label, onDrag, onEnd }: { name: 'left' | 'right' | 'bottom'; value: number; label: string; onDrag: (value: number) => void; onEnd: (value?: number) => void }) {
+  const start = useRef<{ id: number; at: number; value: number; now: number } | null>(null)
   const sign = name === 'left' ? 1 : -1
   const at = (e: PointerEvent) => (name === 'bottom' ? e.clientY : e.clientX)
+  const move = (e: PointerEvent) => {
+    const s = start.current
+    if (!s || s.id !== e.pointerId) return
+    s.now = s.value + (at(e) - s.at) * sign
+    onDrag(s.now)
+  }
+  const finish = (e: PointerEvent) => {
+    const s = start.current
+    if (!s || s.id !== e.pointerId) return
+    start.current = null
+    // Son hareket olayı gelmese de bırakma konumu geçerlidir. Yakalama kesilirse son hareketi kullan.
+    const end = e.type === 'pointerup' ? s.value + (at(e) - s.at) * sign : s.now
+    onEnd(end === s.value ? undefined : clamp(end, 0, 2000))
+  }
   const keys = (e: KeyboardEvent) => {
     const step = { ArrowRight: 16, ArrowDown: 16, ArrowLeft: -16, ArrowUp: -16 }[e.key]
     if (!step) return
@@ -164,7 +181,10 @@ function Splitter({ name, value, label, onDrag, onEnd }: { name: 'left' | 'right
   }
   return <div className={`splitter ${name}`} role="separator" tabIndex={0} aria-label={label} aria-orientation={name === 'bottom' ? 'horizontal' : 'vertical'} aria-valuenow={Math.round(value)}
     onKeyDown={keys} onDoubleClick={() => onEnd(defaultLayout[name])}
-    onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); start.current = { at: at(e), value, now: value } }}
-    onPointerMove={e => { if (!start.current) return; start.current.now = start.current.value + (at(e) - start.current.at) * sign; onDrag(start.current.now) }}
-    onLostPointerCapture={() => { const s = start.current; start.current = null; if (s && s.now !== s.value) onEnd(clamp(s.now, 0, 2000)) }} />
+    onPointerDown={e => {
+      if (start.current) return
+      e.currentTarget.setPointerCapture(e.pointerId)
+      start.current = { id: e.pointerId, at: at(e), value, now: value }
+    }}
+    onPointerMove={move} onPointerUp={finish} onLostPointerCapture={finish} />
 }

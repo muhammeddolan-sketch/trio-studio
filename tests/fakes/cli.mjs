@@ -65,14 +65,24 @@ if (args[0] === 'app-server') {
 } else {
   let prompt = linked ? (await receive('user')).message.content : await stdin()
   if (provider === 'antigravity') prompt = JSON.parse(prompt).message.content
-  const request = prompt.split('\n## İstek\n').at(-1)
+  const dispatch = prompt.startsWith('Trio Studio ana asistanı olarak kullanıcının işini')
+  const summary = prompt.startsWith('Trio Studio ana asistanı olarak kullanıcıya')
+  const request = dispatch || summary ? '' : prompt.split('\n## İstek\n').at(-1)
   const role = prompt.match(/## Rolün: (.+)/)?.[1]
   const mark = name => [...request.matchAll(new RegExp(`\\[${name}:([^\\]]*)\\]`, 'g'))].map(m => m[1])
   const review = prompt.includes('TRIO-SONUÇ')
   const fixing = prompt.includes('## Giderilecek sorun')
   const canWrite = provider === 'claude' ? args.includes('acceptEdits') : provider === 'codex' ? args.includes('workspace-write') : prompt.includes('@@trio degistir yol')
   const say = [`${role} yanıtı${fixing ? ' (düzeltme)' : ''}`]
-  log({ role, args, keys: Object.keys(process.env).filter(k => /^(ANTHROPIC_|TRIO_|ELECTRON_)/.test(k)), cwd: process.cwd(), canWrite, fixing, prompt })
+  if (request.includes('[secim]') && !prompt.includes('Biçim seçilsin mi? →')) {
+    say.push('```trio-soru\n{"soru":"Biçim seçilsin mi?","secenekler":["CSV","JSON"],"oneri":2}\n```')
+  }
+  if (request.includes('[uzun-plan]') && !canWrite) say.push('Plan adımı. '.repeat(180) + 'PLAN-SONU')
+  if (prompt.includes('TRIO-HEDEF: TAMAM')) {
+    const done = canWrite === false && fs.readFileSync('src/login.js', 'utf8').includes('düzeltildi')
+    say.push(done ? 'TRIO-HEDEF: TAMAM' : 'Düzeltme eksik.\nTRIO-HEDEF: EKSİK')
+  }
+  log({ role, args, keys: Object.keys(process.env).filter(k => /^(ANTHROPIC_|TRIO_|ELECTRON_)/.test(k)), cwd: process.cwd(), canWrite, fixing, prompt, dispatch, summary })
 
   if (provider === 'claude') out({ type: 'system', subtype: 'init', model: 'claude-sahte' })
   if (provider === 'codex') out({ type: 'thread.started' })
@@ -154,7 +164,7 @@ if (args[0] === 'app-server') {
   for (const c of mark('hafiza')) say.push('```trio-hafiza\n' + JSON.stringify({ tur: 'karar', metin: c }) + '\n```')
   if (review) say.push(request.includes('[duzelt]') ? 'Hata var\nTRIO-SONUÇ: DÜZELT' : 'TRIO-SONUÇ: ONAY')
   if (todo && (!request.includes('[yarim]') || prompt.includes('İş listen var'))) say.push('TRIO-ADIM: BİTTİ')
-  const text = say.join('\n\n')
+  const text = dispatch ? JSON.stringify(state.assignments ?? []) : summary ? 'Ana asistan sonucu.' : say.join('\n\n')
   // Durum dosyasındaki "fail" görev sürerken de değişebilir: bağlantının yarıda kopması böyle benzetilir.
   // "failIn" yalnız denetimi (review) veya düzeltme turunu (fixing) düşürür.
   const now = JSON.parse(fs.readFileSync(stateFile, 'utf8'))

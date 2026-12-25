@@ -117,7 +117,8 @@ export function ProjectDialog() {
     <div className="stack"><span>Çalışma biçimi</span><Select label="Çalışma biçimi" value={autonomy} onChange={v => save({ autonomy: v })} options={[
       { value: 'readonly', label: 'Asistan salt okunur', hint: 'Yeni görevler yalnızca inceler. Asistan komutları ve MCP bağlantıları kapalıdır.' },
       { value: 'custom', label: 'Özel', hint: 'Asistan değişiklikleri onay ister. Seçtiğin işlem türleri engellenir.' },
-      { value: 'trusted', label: 'Komutlara tam izin', hint: 'Komutlar ve paket işlemleri onaysız çalışır. Genel yasaklar geçerlidir.' },
+      { value: 'limited', label: 'Kısıtlı izin', hint: 'Yüksek riskli komutlar, dosya silme, push ve MCP işlemleri onay ister.' },
+      { value: 'full', label: 'Tam izin', hint: 'Komutlar ve MCP işlemleri onaysız çalışabilir. Genel yasaklar geçerlidir.' },
       { value: 'inherit', label: 'Genel ayarı kullan' }, { value: 'controlled', label: 'Kontrollü otonom', hint: 'Kodu yazar, geri dönüş noktası alır' }, { value: 'ask', label: 'Her değişiklikte sor' }]} /></div>
     {autonomy === 'custom' && <div className="stack"><span>Asistanın engellenen istekleri</span>
       {([['file.create', 'Dosya oluşturma'], ['file.modify', 'Dosya düzenleme'], ['file.delete', 'Dosya silme'], ['command.run', 'Genel komutlar'], ['package.install', 'Paket kurma'], ['package.remove', 'Paket kaldırma'], ['git.push', 'Git push']] as const).map(([action, name]) => {

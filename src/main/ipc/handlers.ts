@@ -104,14 +104,14 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
     'projects.update': h(s.object({
       id, name: s.optional(s.string(120, 1)), favorite: s.optional(s.boolean()),
       settings: s.optional(s.object({
-        excludes: s.optional(s.array(s.string(200, 1), 200)), obsidianPage: s.optional(s.nullable(s.string(200))), autonomy: s.optional(s.oneOf('inherit', 'controlled', 'ask', 'trusted', 'readonly', 'custom')),
+        excludes: s.optional(s.array(s.string(200, 1), 200)), obsidianPage: s.optional(s.nullable(s.string(200))), autonomy: s.optional(s.oneOf('inherit', 'controlled', 'ask', 'full', 'limited', 'readonly', 'custom')),
         denied: s.optional(s.array(s.oneOf(...projectDenyActions), projectDenyActions.length)),
         verify: s.optional(s.array(s.object({ id, command: s.string(500, 1), approved: s.boolean(), auto: s.boolean() }), 20))
       }))
     }), ({ id, ...patch }) => {
-      if (patch.settings?.autonomy === 'trusted') {
+      if (patch.settings?.autonomy === 'full') {
         const current = projects.get(id)
-        if (current.settings.autonomy !== 'trusted' && !desktop.confirmTrust?.(current.path)) return current
+        if (current.settings.autonomy !== 'full' && !desktop.confirmTrust?.(current.path)) return current
       }
       const project = projects.update(id, patch)
       if (patch.settings?.excludes) void indexer.refresh(id)
@@ -170,6 +170,10 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
     'tasks.pause': h(withId, i => engine.pause(i.id)),
     'tasks.resume': h(withId, i => engine.resume(i.id)),
     'tasks.retry': h(withId, i => engine.retry(i.id)),
+    'tasks.rerun': h(withId, i => engine.rerun(i.id)),
+    'tasks.plan': h(s.object({ id, apply: s.boolean() }), i => engine.decidePlan(i.id, i.apply)),
+    'tasks.choose': h(s.object({ id, stepId: id, option: s.int(0, 3) }), i => engine.chooseOption(i.id, i.stepId, i.option)),
+    'tasks.verifySuggestion': h(s.object({ id, approve: s.boolean() }), i => engine.decideVerify(i.id, i.approve)),
     'tasks.update': h(s.object({ id, priority: s.optional(s.int(-5, 5)), before: s.optional(s.nullable(id)) }), ({ id, ...patch }) => engine.update(id, patch)),
     'tasks.regenerate': h(s.object({ messageId: id }), i => engine.regenerate(i.messageId)),
     'tasks.edit': h(s.object({ messageId: id, content: s.string(200_000, 1) }), i => engine.editAndSend(i.messageId, i.content)),
@@ -283,9 +287,14 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
     'git.commit': h(s.object({ projectId: id, paths: s.array(rel, 2000), message: s.string(4000, 1) }), i => Git.commit(root(i.projectId), i.paths, i.message)),
     'git.push': h(inProject, async i => {
       const project = projects.get(i.projectId)
-      if (permissions.verdict(project, 'git.push') === 'deny') throw new Error('Yetki ayarı push işlemine izin vermiyor.')
       const status = await Git.status(project.path)
       if (!status.target) throw new Error('Uzak depo tanımlı değil.')
+      const verdict = permissions.verdict(projects.get(i.projectId), 'git.push')
+      if (verdict === 'deny') throw new Error('Yetki ayarı push işlemine izin vermiyor.')
+      if (verdict === 'allow') {
+        await Git.push(root(i.projectId))
+        return null
+      }
       const approval = permissions.request({ projectId: project.id, action: 'git.push', risk: 'high', title: `${status.branch} dalı gönderilecek`, details: [`git push (${status.target}, ${status.upstream ? `${status.ahead} commit` : 'yeni dal'})`] })
       return approval
     }),

@@ -71,7 +71,7 @@ function ProvidersPage() {
   const scan = async () => { setBusy(true); await attempt(async () => { await call('providers.discover') }); setBusy(false) }
   return <>
     <p className="faint">Trio, bilgisayarında kurulu resmi araçları ve onların açık oturumunu kullanır. Oturum bilgisi okunmaz.</p>
-    <p className="faint">Sohbet ve belge hafif, kod, test ve inceleme orta; plan, güvenlik ve büyük işler ağır sayılır. Model ve efor buna göre seçilir.</p>
+    <CoordinatorRow />
     {providerIds.map(id => { const p = providers.find(x => x.id === id); return p && <section key={id} className="provider">
       <header><ProviderMark id={id} /><b>{p.name}</b><small className="grow">{p.installed ? p.version ?? 'kurulu' : <>bulunamadı · <button type="button" className="link" onClick={() => attempt(() => call('app.external', { url: guides[id] }))}>Nasıl kurulur</button></>}</small><Switch label={`${p.name} kullanılsın`} checked={settings[`providers.${id}.enabled`]} onChange={v => saveSetting(`providers.${id}.enabled`, v)} /></header>
       <ModelRow id={id} kind="light" label="Hafif işler" /><ModelRow id={id} kind="medium" label="Orta işler" /><ModelRow id={id} kind="model" label="Ağır işler" /><PathRow id={id} found={p.path} />
@@ -79,6 +79,25 @@ function ProvidersPage() {
     <FieldRow field={{ key: 'providers.apiKeys', label: 'Ortamdaki API anahtarlarını kullan', hint: 'Kapalıyken istek açık oturumundan yürür. Açarsan kullanım API hesabına yazılabilir', type: 'switch' }} />
     <Button icon="refresh" busy={busy} onClick={scan}>Araçları yeniden tara</Button>
   </>
+}
+function CoordinatorRow() {
+  const providers = app.use(s => s.providers)
+  const selected = app.use(s => s.settings['providers.coordinator'])
+  const choices = providerIds.flatMap(provider => (providers.find(p => p.id === provider)?.models ?? []).map(model => ({
+    value: JSON.stringify([provider, model.id]), label: `${providerNames[provider]} · ${model.name}`, provider, model: model.id
+  })))
+  const add = (provider: ProviderId, model: string, label: string) => {
+    const value = JSON.stringify([provider, model])
+    if (!choices.some(choice => choice.value === value)) choices.unshift({ value, label, provider, model })
+  }
+  add('claude', 'claude-opus-5-6', 'Claude · Opus 5.6')
+  add(selected.provider, selected.model, `${providerNames[selected.provider]} · ${selected.model}`)
+  return <div className="setting"><span>Ana asistan<small>Varsayılan eforu ortadır. Otomatik görevlerde uzmanlara iş dağıtır ve seçmediğin model ile eforu belirler.</small></span>
+    <Select label="Ana asistan modeli" value={JSON.stringify([selected.provider, selected.model])} options={choices} onChange={value => {
+      const choice = choices.find(option => option.value === value)
+      if (choice) void saveSetting('providers.coordinator', { provider: choice.provider, model: choice.model })
+    }} />
+  </div>
 }
 function ModelRow({ id, kind, label }: { id: ProviderId; kind: 'model' | 'medium' | 'light'; label: string }) {
   const models = app.use(s => s.providers).find(p => p.id === id)?.models ?? []

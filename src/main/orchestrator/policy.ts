@@ -26,6 +26,8 @@ export interface PolicyInput {
   forced?: ProviderId | null
   model?: string | null
   effort?: Effort | null
+  /** Ana asistanın varsayılan eforu istek ağırlığından ve kotadan bağımsızdır. */
+  coordinator?: boolean
   quotas: QuotaState[]
   settings: Settings
   usable: (id: ProviderId) => boolean
@@ -61,6 +63,8 @@ export function choose(input: PolicyInput): Choice {
   const { agent, weight, settings, quotas, exclude = new Set<ProviderId>(), now = Date.now() } = input
   const free = (id: ProviderId) => input.usable(id) && !(input.needsImages && id === 'antigravity') && !exclude.has(id) && remaining(quotas.find(q => q.provider === id), null, now).left !== 0
   const kind = input.kind ?? agent.kind
+  // Sohbette elle seçilen model de ana asistanla aynı varsayılan eforu kullanır.
+  const conversational = input.coordinator || kind === 'chat'
   const score = (id: ProviderId) => {
     if (!input.usable(id) || (input.needsImages && id === 'antigravity')) return -1000
     const { left } = remaining(quotas.find(q => q.provider === id), settings[`providers.${id}.${weight === 'heavy' ? 'model' : weight}`] || autoModel(id, weight, input.models(id)), now)
@@ -78,8 +82,8 @@ export function choose(input: PolicyInput): Choice {
     const model = chosen || autoModel(id, weight, models)
     const quota = remaining(quotas.find(q => q.provider === id), model, now)
     // Kota azalınca ağır olmayan iş düşük eforla sürer.
-    const saving = !input.effort && weight === 'medium' && quota.left !== null && quota.left <= settings['quota.normal']
-    const effort = input.effort ?? (saving ? 'low' : autoEffort[weight])
+    const saving = !conversational && !input.effort && weight === 'medium' && quota.left !== null && quota.left <= settings['quota.normal']
+    const effort = input.effort ?? (conversational ? 'medium' : saving ? 'low' : autoEffort[weight])
     // Antigravity'de seçilen model eforunu adında taşır; kullanıcı ayrıca efor seçmediyse o geçer.
     const own = id === 'antigravity' && chosen && !input.effort ? effortSuffix.exec(chosen)?.[1] as Effort | undefined : undefined
     return { id, saving: saving && !own, ...(id === 'antigravity' && !own ? withEffort(model, effort, models) : { model, effort: own ?? effort }), ...quota }
@@ -90,14 +94,18 @@ export function choose(input: PolicyInput): Choice {
   const result = (c: ReturnType<typeof candidate>, action: Choice['action'], reason: string | null): Choice => ({
     action, provider: c.id, model: c.model, effort: c.effort, left: c.left, reason, resetAt: c.resetAt
   })
-  const alive = others.filter(id => usable(id) && !exclude.has(id)).map(candidate).filter(c => c.left !== 0)
+  const alternatives = others.filter(usable).map(candidate)
+  const alive = alternatives.filter(c => !exclude.has(c.id) && c.left !== 0)
   const better = (min: number) => alive.find(c => c.left === null || c.left > min)
 
   if (!usable(first) || exclude.has(first)) {
     const why = input.needsImages && first === 'antigravity' ? 'görsel alamıyor' : !exclude.has(first) ? 'kurulu değil veya kapalı' : main.left === 0 ? 'kotası dolu' : 'yanıt veremedi'
     const next = better(settings['quota.protect']) ?? alive[0]
-    return next ? result(next, 'run', `${providerNames[first]} ${why}, ${providerNames[next.id]} ile sürüyor`)
-      : result(main, exclude.has(first) && main.left === 0 ? 'wait' : 'none', `${providerNames[first]} ${why}`)
+    if (next) return result(next, 'run', `${providerNames[first]} ${why}, ${providerNames[next.id]} ile sürüyor`)
+    // Ana araç kapalıysa kotası dolan yedeğin yenilenme saatini koru.
+    const fallback = !usable(first) && alternatives.every(c => c.left === 0) ? alternatives[0] : undefined
+    if (fallback) return result(fallback, 'wait', `${providerNames[fallback.id]} kotası dolu`)
+    return result(main, exclude.has(first) && main.left === 0 ? 'wait' : 'none', `${providerNames[first]} ${why}`)
   }
   if (main.left === 0) {
     const next = better(0)

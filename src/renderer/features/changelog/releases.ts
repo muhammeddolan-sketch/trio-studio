@@ -1,5 +1,13 @@
 /** Yeni sürüm en üste eklenir; ilk kayıt package.json sürümüyle aynı olmalı (tests/unit/changelog.test.ts). */
 export const releases: { version: string; date: string; items: string[] }[] = [
+  { version: '0.8.0', date: '25 Aralık 2026', items: [
+    'Ana asistan işi uzmanlara dağıtır, her birine uygun model ve eforu seçer. Varsayılanı Opus 5.6 ve orta efordur, modeli Ayarlar\'dan değişir.',
+    'Planı aynı görevde uygulama ve seçenek kartıyla devam etme.',
+    'Proje bazında tam ve kısıtlı izin. Eski komut izni kısıtlıya taşınır.',
+    '/goal ile hedefi uygulama, denetleme ve gerekirse yeniden çalışma.',
+    'Görevi yeniden çalıştırma, otomatik doğrulama önerisi ve Obsidian için onaylı sonuç kaydı.',
+    'Düzeltildi: "sorunları çöz" gibi istekler sohbet sayılıyor, iş başlamıyordu.'
+  ] },
   { version: '0.7.4', date: '25 Aralık 2026', items: [
     'Çalışırken yapılacaklar listesi görünür: biten iş tiklenir, süren işin yanında dönen simge durur. Araç ayrıntısı satıra basınca açılır.',
     'Hazır uzmanlar tek asistana bağlı değil: her adımda işe uygunluğa ve kalan kotaya bakılır, boş duran asistan da kullanılır.',

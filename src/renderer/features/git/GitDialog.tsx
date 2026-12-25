@@ -52,8 +52,8 @@ export function GitDialog() {
   })
   const push = () => work('push', async () => {
     const approval = await call('git.push', { projectId })
-    const approved = await confirm({ title: approval.title, text: approval.details.join('\n'), action: 'Gönder' })
-    await call('approvals.decide', { id: approval.id, approved })
+    const approved = !approval || await confirm({ title: approval.title, text: approval.details.join('\n'), action: 'Gönder' })
+    if (approval) await call('approvals.decide', { id: approval.id, approved })
     if (approved) toast('Gönderildi', 'success')
   })
   const terminal = <Button onClick={openTerminal}>Terminali aç</Button>

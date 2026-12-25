@@ -36,6 +36,21 @@ test('panel sürüklenir, genişlik saklanır, çift tık varsayılana döndür�
   await until(async () => await width('aside.left') === start)
 })
 
+test('ara hareket olayı gelmese de panel bırakılan konuma gider', async () => {
+  const start = await width('aside.left')
+  const box = (await t.page.getByRole('separator', { name: 'Sol panel genişliği' }).boundingBox())!
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  const cdp = await t.page.context().newCDPSession(t.page)
+  try {
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, x, y })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, x: x + 40, y })
+    await until(async () => Math.abs(await width('aside.left') - start - 40) <= 1)
+  } finally {
+    await cdp.detach()
+  }
+})
+
 test('yalnız sohbet kipi panelleri kapatır ve aynen geri getirir', async () => {
   const { page } = t
   await page.keyboard.press('Control+j')

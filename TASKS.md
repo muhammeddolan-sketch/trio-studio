@@ -40,6 +40,13 @@
 - [x] Gerçek modelle iki dakikadan uzun görev (0.7.2): Codex 135 sn, komut onayından sonra kendisi devam etti
 - [ ] Hesabın limitinin gerçekten dolması
 
+## 0.8.0
+- [x] Ana asistanın iş dağıtımı, planı aynı görevde uygulama, seçenek kartı, `/goal` (benzetilmiş araçlarla)
+- [x] "Çöz" fiilinin ve "sorun" sözcüğünün yönlendirmesi
+- [x] Tam ve kısıtlı izin, görevi yeniden çalıştırma, doğrulama önerisi, Obsidian'a onaylı sonuç (benzetilmiş araçlarla)
+- [x] Kurulum dosyası
+- [ ] GitHub sürümü
+
 ## 0.7.4
 - [x] Açıkken de güncelleme denetimi ve üst çubukta Güncelle düğmesi
 - [x] Çalışırken yapılacaklar listesi

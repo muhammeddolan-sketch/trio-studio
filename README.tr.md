@@ -8,13 +8,13 @@ Claude Code, OpenAI Codex ve Google Antigravity'yi tek sohbette toplayan Windows
 
 ## Ne yapar
 
-- **Her istek için tek araç seçer.** Seçimi yerel kurallarla yapar, kota harcamaz. Kendin seçmek için `@Claude`, `@Codex` veya `@Antigravity`, ekip çalıştırmak için `@ekip` yaz.
+- **İşi uzmanlara dağıtır.** Uzmanı yerel kurallar seçer. Ana asistan işi böler, uygun model ve eforu belirler; bu adım kotandan harcar. Varsayılanı Opus 5.6 ve orta efordur, modeli Ayarlar'dan değişir. Aracı kendin seçmek için `@Claude`, `@Codex` veya `@Antigravity`, ekip çalıştırmak için `@ekip` yaz.
 - **Model ve eforu işin ağırlığına göre seçer.** Sohbet ve belge hafif, kod ve inceleme orta; plan, güvenlik ve büyük işler ağır modelle yapılır. Göndermeden önce ikisini de değiştirebilirsin.
 - **Asistanı işe ve kalan kotaya göre seçer.** Kotası boş duran asistan da işe girer. Yazılan kodu, yazandan başka bir asistan denetler. Çalışırken yapılacaklar listesi canlı tiklenir.
 - **İşçiler hazır, ekip senin.** Ekibini uzmanlardan kendin kurarsın veya Trio projene göre önerir.
 - **Araçları proje klasörüne sokmaz.** Araçlar, `.env` ve benzeri gizli dosyaların bulunmadığı bir kopyada çalışır. Trio farkı alır, izin ayarlarına bakar ve değişikliği yazar. Bütün görevi, tek dosyayı veya dosyanın bir parçasını geri alabilirsin.
-- **Projende komut çalıştırmadan önce sorar.** Araç yalnızca komut isteyebilir. Yanıtından sonra görev, komutun sonucuyla devam eder. Test gibi denetimler, ancak önceden onayladıysan kendiliğinden çalışır. Güvendiğin projede bu soruyu kaldırabilir, istediğin projeyi salt okunur yapabilirsin.
-- **Skill'lerini ve MCP sunucularını üç araçta da kullanır.** Claude Code, Codex ve Antigravity'de kurulu olanları listeler; Claude Code ve Antigravity eklentilerinden gelenler de içindedir. Skill'i `/ad` ile seçersin veya açtıkların arasından Claude ve Codex seçer. Trio her MCP çağrısından önce sorar.
+- **Projende komut çalıştırmadan önce sorar.** Araç yalnızca komut isteyebilir. Yanıtından sonra görev, komutun sonucuyla devam eder. Test gibi denetimler, ancak önceden onayladıysan kendiliğinden çalışır. Kısıtlı izin yalnızca yüksek riskli komut, dosya silme, push ve MCP çağrılarında sorar. Tam izin bunları da sormadan çalıştırabilir, genel yasaklar geçerli kalır. İstediğin projeyi salt okunur da yapabilirsin.
+- **Skill'lerini ve MCP sunucularını üç araçta da kullanır.** Claude Code, Codex ve Antigravity'de kurulu olanları listeler; Claude Code ve Antigravity eklentilerinden gelenler de içindedir. Skill'i `/ad` ile seçersin veya açtıkların arasından Claude ve Codex seçer. Projeye tam izin vermediysen Trio MCP çağrısından önce sorar.
 - **Claude hesabına bağlı hizmetleri kullanır:** Gmail, Google Drive, Slack gibi. Bunları yalnızca Claude çağırabilir; adını yazdığın istek bu yüzden Claude'a gider.
 - **Limitlerinden ne kaldığını gösterir.** Limit azalınca daha ucuz modele veya başka araca geçer ve bunu söyler. Eşikleri sen belirlersin. Limit dolar ve işi alacak başka araç kalmazsa görev, limit yenilenene kadar bekler.
 - **Görevleri aynı anda yürütür.** Ayrıca her proje için hafıza tutar ve istekle ilgili dosyaları bulur.
@@ -65,7 +65,7 @@ Trio araçları kendi kurulum klasörlerinde, `PATH` içinde ve npm'in genel kla
 
 ## Durum
 
-Sürüm 0.7.4, kişisel bir proje. Otomatik testler gerçek uygulamayı kullanır, ama araç yanıtları benzetilmiştir. Daha küçük bir test grubu gerçek araçları benzetilmiş modelle çalıştırır. Skill'leri, MCP çağrılarını, limitin dolmasını ve projedeki kanca ve sunucuların kendiliğinden çalışmadığını sınar.
+Sürüm 0.8.0, kişisel bir proje. Otomatik testler gerçek uygulamayı kullanır, ama araç yanıtları benzetilmiştir. Daha küçük bir test grubu gerçek araçları benzetilmiş modelle çalıştırır. Skill'leri, MCP çağrılarını, limitin dolmasını ve projedeki kanca ve sunucuların kendiliğinden çalışmadığını sınar.
 
 Gerçek modellerle şunlar birer kez denendi: her araçla küçük bir değişiklik, üç aracın birlikte çalıştığı beş adımlı ekip görevi, Codex'in iki dakikadan kısa sürede sıfırdan yazdığı küçük bir uygulama, Claude'a ve Codex'e görsel sorma. Daha uzun görevler ve Gmail gibi bir hesap hizmetinin çağrılması denenmedi.
 

@@ -2,7 +2,7 @@ import type { Agent, ProviderId, Route, RouteStep, StepKind, Team, Weight } from
 import { providerIds } from '../../shared/constants/settings.ts'
 import { fold, stem, words } from '../../shared/text.ts'
 
-export const commands = ['plan', 'fix', 'review', 'test', 'design', 'memory', 'undo', 'summary', 'clear'] as const
+export const commands = ['plan', 'goal', 'fix', 'review', 'test', 'design', 'memory', 'undo', 'summary', 'clear'] as const
 export type SlashCommand = (typeof commands)[number]
 
 export interface Parsed {
@@ -42,9 +42,9 @@ const rx = {
   limit: /\b(baska|diger|obur|oteki|kalan\p{L}*|gerisi\p{L}*|disinda|haric\p{L}*)\b[^.,;:\n]*\b(degistirme|dokunma)\b/gu,
   polite: /\b\p{L}+[aeiu]r mi(sin|siniz|yiz)\b/u,
   question: /\b(nasil|nedir|neden|nicin|niye|hangi|nerede|nereye|kim|kac|ne zaman|ne ise|ne yap\p{L}*|acikla\p{L}*|anlat\p{L}*|ozetle\p{L}*|farki? ne|what|why|how|where|which|explain)\b|\bm[iu](dir|yim)?\s*\?|\?\s*$/u,
-  change: /\b(duzelt|degistir|ekle|olustur|kaldir|guncelle|uygula|gelistir|iyilestir|refactor|refaktor|donustur|yenile|implement|entegre|ayarla(?!r)|hizala|buyut|kucult|temizle|sadelestir|hizlandir|tamamla|fix|add|change|create|update|remove|rename|build|write|convert|replace|move)\p{L}*|\b(yaz|yap|sil|tasi|kur|bagla|cevir|cikar|koy)(sana|in|iver|alim)?\b|\p{L}+m[ae]y[ae] basla(yin|yalim|sana|yabilirsin)?\b|\bbasla(yin|yalim|sana|yabilirsin)?(?=\s*([.,!]|$))/u,
+  change: /\b(duzelt|degistir|ekle|olustur|kaldir|guncelle|uygula|gelistir|iyilestir|refactor|refaktor|donustur|yenile|implement|entegre|ayarla(?!r)|hizala|buyut|kucult|temizle|sadelestir|hizlandir|tamamla|fix|add|change|create|update|remove|rename|build|write|convert|replace|move)\p{L}*|\b(yaz|yap|sil|tasi|kur|bagla|cevir|cikar|koy)(sana|in|iver|alim)?\b|\bcoz(sene|un|uver|elim)?\b|\p{L}+m[ae]y[ae] basla(yin|yalim|sana|yabilirsin)?\b|\bbasla(yin|yalim|sana|yabilirsin)?(?=\s*([.,!]|$))/u,
   /** Emir kipinde biten istek: "… ekle.", "… yap ve". "Ekle düğmesi", "ekleme sayfası" ve "ekleme yapma" emir değildir. */
-  order: /\b(duzelt|degistir|ekle|olustur|kaldir|guncelle|uygula|gelistir|iyilestir|donustur|yenile|ayarla|hizala|buyut|kucult|temizle|sadelestir|hizlandir|tamamla|yaz|yap|sil|tasi|kur|bagla|cevir|cikar|koy)(in|yin|iver|sana|alim|elim|yelim)?(?=\s*([,.;:!)]|$|ve\b|sonra\b|lutfen\b))|^(please )?(fix|add|change|create|update|remove|rename|build|write|convert|replace|move|implement|refactor)\b|\p{L}+m[ae]y[ae] basla(yin|yalim|sana|yabilirsin)?\b|\bbasla(yin|yalim|sana|yabilirsin)?(?=\s*([.,!]|$))/u,
+  order: /\b(duzelt|degistir|ekle|olustur|kaldir|guncelle|uygula|gelistir|iyilestir|donustur|yenile|ayarla|hizala|buyut|kucult|temizle|sadelestir|hizlandir|tamamla|yaz|yap|sil|tasi|kur|bagla|cevir|cikar|koy|coz)(in|un|yin|iver|uver|sana|sene|alim|elim|yelim)?(?=\s*([,.;:!)]|$|ve\b|sonra\b|lutfen\b))|^(please )?(fix|add|change|create|update|remove|rename|build|write|convert|replace|move|implement|refactor)\b|\p{L}+m[ae]y[ae] basla(yin|yalim|sana|yabilirsin)?\b|\bbasla(yin|yalim|sana|yabilirsin)?(?=\s*([.,!]|$))/u,
   /** Konusu önceki mesajda olan onay: "devam et", "tamam bunları yapmaya başla sırayla". */
   resume: /^((tamam|olur|evet|hadi|peki|onayliyorum)[,.]?\s+)*(devam\s+et|((bunlari|hepsini|sirayla|simdi)\s+)*((yapmaya|uygulamaya)\s+)?basla(\s+sirayla)?|((bunlari|hepsini|sirayla)\s+)+(yap|uygula))[.!]*$/u,
   plan: /\b(plan\p{L}*|yol haritasi|adimlara bol\p{L}*|mimari\p{L}*|roadmap)\b/u,
@@ -57,14 +57,14 @@ const rx = {
   security: /\b(guvenlik\p{L}*|zafiyet\p{L}*|xss|csrf|injection|acik(lar)?ini)\b/u,
   frontend: /\b(buton\p{L}*|dugme\p{L}*|reng\p{L}*|renk\p{L}*|css|stil\p{L}*|ekran\p{L}*|sayfa\p{L}*|bilesen\p{L}*|menu\p{L}*|animasyon\p{L}*|ikon\p{L}*|simge\p{L}*|arayuz\p{L}*|form\p{L}*|panel\p{L}*|basli[kg]\p{L}*|yazi tipi|font\p{L}*|modal|header|footer|navbar|tema\p{L}*|responsive|html|react|vue|svelte)\b/u,
   backend: /\b(api|sunucu\p{L}*|veritaban\p{L}*|sql|endpoint\p{L}*|server|backend|migration|goc\p{L}*|kuyruk\p{L}*|cron|webhook\p{L}*|yetki\p{L}*|auth|oturum\p{L}*|token\p{L}*|servis\p{L}*|script\p{L}*)\b/u,
-  project: /\b(proje\p{L}*|kod\p{L}*|dosya\p{L}*|fonksiyon\p{L}*|sinif\p{L}*|modul\p{L}*|hata\p{L}*|bug|uygulama\p{L}*|repo\p{L}*|klasor\p{L}*|degisken\p{L}*|import\p{L}*|commit\p{L}*)\b|\b[\w-]+\.(js|ts|tsx|jsx|css|html|py|go|rs|json|md|mjs|vue|java|cs|sql)\b/u,
+  project: /\b(proje\p{L}*|kod\p{L}*|dosya\p{L}*|fonksiyon\p{L}*|sinif\p{L}*|modul\p{L}*|hata\p{L}*|sorun\p{L}*|bug|uygulama\p{L}*|repo\p{L}*|klasor\p{L}*|degisken\p{L}*|import\p{L}*|commit\p{L}*)\b|\b[\w-]+\.(js|ts|tsx|jsx|css|html|py|go|rs|json|md|mjs|vue|java|cs|sql)\b/u,
   /** Yalnız selamlaşma ve onay sözcükleri. Bunun dışındaki her istek projeyi okuyabilir: tanınmayan istek araçsız kalmaz. */
   smallTalk: /^([^\p{L}\p{N}]|\b(selam\p{L}*|merhaba\p{L}*|hey|hi|hello|gunaydin|iyi (gunler|aksamlar|geceler|calismalar)|nasilsin\p{L}*|nasil gidiyor|naber|ne haber|tesekkur\p{L}*( ederim)?|sag ?ol|eyvallah|thanks|thank you|tamam|ok|okay|peki|super|harika|gorusuruz)\b)*$/u,
   complete: /\b(bastan sona|sifirdan|uctan uca|tam kapsamli|komple|eksiksiz|yeni bir (uygulama|proje|site|oyun|sistem)\p{L}*)\b/u,
   product: /\b(uygulama\p{L}*|proje\p{L}*|site\p{L}*|oyun\p{L}*|sistem\p{L}*|platform\p{L}*|app)\b/u
 }
 
-const commandIntent: Partial<Record<SlashCommand, StepKind>> = { plan: 'plan', fix: 'code', review: 'review', test: 'test', design: 'design', summary: 'chat' }
+const commandIntent: Partial<Record<SlashCommand, StepKind>> = { plan: 'plan', goal: 'code', fix: 'code', review: 'review', test: 'test', design: 'design', summary: 'chat' }
 const intentAgent: Record<StepKind, string> = { chat: 'chat', plan: 'manager', design: 'design', code: 'backend', review: 'review', test: 'test', doc: 'docs', research: 'architect' }
 export const intentNames: Record<StepKind, string> = {
   chat: 'Sohbet', plan: 'Planlama', design: 'Tasarım önerisi', code: 'Geliştirme', review: 'İnceleme', test: 'Test', doc: 'Dokümantasyon', research: 'Araştırma'
@@ -118,15 +118,17 @@ export function routeMessage(raw: string, options: RouteOptions): RouteResult {
 
   // İşin türünü ilk emir cümlesi belirler; sonrakiler ("testini de yaz", "mimariyi bozma") onun ayrıntısıdır.
   const main = order ?? t
+  const appliesPlan = /\b(plan\p{L}*[^.!?\n]*\b(uygula|yapmaya|uygulamaya)\b|(?:yapmaya|uygulamaya) basla\p{L}*)/u.test(t)
   let intent: StepKind
   let special: string | null = null
   if (previous) intent = 'code'
   else if (parsed.command) intent = commandIntent[parsed.command] ?? 'chat'
+  else if (appliesPlan && !readOnly && !asks) intent = 'code'
   else if (rx.performance.test(t) && (inProject || wantsChange || rx.review.test(t))) {
     intent = wantsChange && !rx.review.test(t) ? 'code' : 'review'
     special = 'performance'
   } else if (rx.security.test(t) && (rx.review.test(t) || !wantsChange) && !asks) { intent = 'review'; special = 'security' }
-  else if (rx.review.test(main) && !/\b(duzelt|uygula)/.test(t)) intent = 'review'
+  else if (rx.review.test(main) && !/\b(duzelt|uygula|coz(sene|un|uver|elim)?\b)/.test(t)) intent = 'review'
   else if (rx.docs.test(main) && wantsChange) intent = 'doc'
   else if (rx.test.test(main) && wantsChange && /\btest\p{L}*\b[^.]*\b(yaz|ekle|olustur)/u.test(main)) intent = 'test'
   else if (rx.design.test(t) && !rx.change.test(t.replace(rx.design, ''))) intent = 'design'
@@ -159,8 +161,9 @@ export function routeMessage(raw: string, options: RouteOptions): RouteResult {
     const merged = { ...base, write: false, ...route }
     const [only, more] = merged.steps
     if (linked && only && !more && !only.provider) merged.steps = [{ ...only, provider: 'claude', note: `${linked} yalnız Claude'da bağlı` }]
+    if (intent === 'plan') merged.steps = merged.steps.map(s => ({ ...s, kind: 'plan' }))
     merged.steps = merged.steps.map(s => ({ ...s, weight: weigh(s) }))
-    const write = !readOnly && merged.steps.some(s => writes(s, options.agents))
+    const write = !readOnly && intent !== 'plan' && merged.steps.some(s => writes(s, options.agents))
     return { parsed, route: { ...merged, write, project: merged.project || merged.steps.some(s => s.kind !== 'chat') } }
   }
   /** Kısa yazılmış zor iş hafif sayılmasın: kod hiçbir zaman hafif değildir, plan ve güvenlik hep ağırdır. */
