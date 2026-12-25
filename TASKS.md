@@ -43,8 +43,8 @@
 ## 0.8.1
 - [x] Tam izinde Obsidian'a karar ve görev sonucu sorulmadan yazılır (`permissions.ts`, `obsidian.ts`; geçici kasada)
 - [x] Fare yakalaması başlamadan kesilirse panel bırakılan fareyi izlemez (`Shell.tsx`); arayüz testleri gerçek fareden ve üst üste binen pencerelerden etkilenmez (`tests/e2e/app.ts`)
-- [ ] Kurulum dosyası
-- [ ] GitHub sürümü
+- [x] Kurulum dosyası
+- [x] GitHub sürümü
 - [x] Tam izin Ayarlar → Yetkiler'den ve onay kartından verilir; verilince bekleyen sorular da sonuçlanır (`engine.releaseWaiting`; benzetilmiş araçlarla)
 - [x] Yanıttaki kabuk bloklarında "Terminalde çalıştır" (`integrations/terminal.ts`, `shared/shell.ts`; benzetilmiş yanıt, gerçek terminal)
 - [x] Panel sürüklemesi fare yakalaması kesilince yarıda kalmaz; geç gelen eski ayar yeni seçimi ezmez (`Shell.tsx`, `stores/app.ts`)
