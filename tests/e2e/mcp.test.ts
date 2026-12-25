@@ -114,6 +114,20 @@ test('Claude hesabındaki bağlantı açılır, çağrısı onay ister, kapalı 
   await card.getByText('"kime": "deneme"').waitFor()
   await card.getByRole('button', { name: 'Çalıştır', exact: true }).click()
   await page.locator('.message.reply', { hasText: 'HESAPTA ÇALIŞTI gonder' }).waitFor()
+  // Adresi değişen bağlantı kapalı görünür, hesaptan kalkan kapatılabilir.
+  const account = (connectors: object[]) => fs.writeFileSync(path.join(t.dir, 'durum.json'), JSON.stringify({ connectors }))
+  account([{ name: 'Gmail', url: url('baska'), tools: { ara: true } }])
+  await openPage()
+  await row('Gmail').getByRole('button', { name: 'Gmail bağlantısı: Kapalı' }).waitFor()
+  await page.keyboard.press('Escape')
+  account([])
+  await openPage()
+  await row('Gmail').getByText('Claude hesabında artık yok.').waitFor()
+  await row('Gmail').getByRole('button', { name: 'Gmail bağlantısı: Her çağrıda sor' }).click()
+  await page.getByRole('menuitemradio', { name: 'Kapalı' }).click()
+  await page.getByText('Claude hesabında bağlantı yok.').waitFor()
+  await until(async () => !await page.getByText('Claude hesabında artık yok.').count())
+  await page.keyboard.press('Escape')
 })
 
 test('eklentinin skill\'i ve sunucusu "yeniden tara"dan sonra görünür', async () => {

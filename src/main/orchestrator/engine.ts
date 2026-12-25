@@ -156,10 +156,11 @@ export class Engine {
 
   // ── Gönderme ────────────────────────────────────────────────
 
-  #route(projectId: string, input: Pick<SendInput, 'text' | 'teamId' | 'agentId' | 'files' | 'skip'>) {
+  #route(projectId: string, input: Pick<SendInput, 'text' | 'teamId' | 'agentId' | 'provider' | 'files' | 'skip'>) {
     const agents = this.#d.agents.available(projectId)
     const skills = input.text.trim().startsWith('/') ? this.#d.skills.list(this.#d.projects.get(projectId).path, this.#d.providers.knownPlugins).map(s => s.name) : []
-    const { parsed, route } = routeMessage(input.text, { agents, skills, teams: this.#d.agents.teams(), teamId: input.teamId, agentId: input.agentId, hasFiles: input.files.length > 0 })
+    const connectors = input.provider ? [] : Object.keys(this.#d.settings.get('mcp.connectors'))
+    const { parsed, route } = routeMessage(input.text, { agents, skills, connectors, teams: this.#d.agents.teams(), teamId: input.teamId, agentId: input.agentId, hasFiles: input.files.length > 0 })
     const steps = route.steps.filter((_, i) => !input.skip.includes(i))
     if (!steps.length) throw new Error('En az bir uzman seçili olmalı.')
     return { parsed, route: { ...route, steps, write: route.write && steps.some(s => writes(s, agents)) } }
@@ -181,7 +182,7 @@ export class Engine {
         const choice = this.#choose(step.agentId, route, input, step)
         return {
           agentId: step.agentId, agentName: this.#d.agents.get(step.agentId).name, kind: step.kind, stage: step.stage,
-          provider: choice.provider, model: choice.model, left: choice.left, note: choice.reason, blocked: choice.action !== 'run'
+          provider: choice.provider, model: choice.model, left: choice.left, note: choice.reason ?? step.note ?? null, blocked: choice.action !== 'run'
         }
       })
     }

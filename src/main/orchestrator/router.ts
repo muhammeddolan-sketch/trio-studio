@@ -1,6 +1,6 @@
 import type { Agent, ProviderId, Route, RouteStep, StepKind, Team } from '../../shared/types/domain.ts'
 import { providerIds } from '../../shared/constants/settings.ts'
-import { fold, words } from '../../shared/text.ts'
+import { fold, stem, words } from '../../shared/text.ts'
 
 export const commands = ['plan', 'fix', 'review', 'test', 'design', 'memory', 'undo', 'summary', 'clear'] as const
 export type SlashCommand = (typeof commands)[number]
@@ -64,6 +64,17 @@ export const intentNames: Record<StepKind, string> = {
   chat: 'Sohbet', plan: 'Planlama', design: 'Tasarım önerisi', code: 'Geliştirme', review: 'İnceleme', test: 'Test', doc: 'Dokümantasyon', research: 'Araştırma'
 }
 
+/** Türkçe istekte bağlantının kendi adı geçmeyebilir. */
+const spoken: Record<string, RegExp> = { gmail: /\b(mail|e-?posta)/, calendar: /\btakvim/ }
+/** İstekte adı geçen hesap bağlantısı: "Gmail'e", "slacke", "Drive'dan", "takvimime". */
+function mentioned(t: string, connectors: string[]) {
+  const said = (t.match(/[a-z0-9]+/g) ?? []).map(stem)
+  return connectors.find(name => {
+    const key = fold(name).replace(/^(google( cloud)?|claude) /, '').split(' ')[0]!
+    return said.includes(stem(key)) || spoken[key]?.test(t)
+  })
+}
+
 export interface RouteOptions {
   agents: Agent[]
   teams: Team[]
@@ -71,6 +82,8 @@ export interface RouteOptions {
   agentId?: string | null
   hasFiles?: boolean
   skills?: string[]
+  /** Claude hesabından açılmış bağlantılar; bunları başka asistan çağıramaz. */
+  connectors?: string[]
 }
 
 export interface RouteResult {
@@ -124,8 +137,11 @@ export function routeMessage(raw: string, options: RouteOptions): RouteResult {
   const expert = (special ? byKey(special) : intent === 'code' ? developer() : byKind(intent)) ?? fallback
 
   const base = { intent, complexity, project: intent !== 'chat' }
+  const linked = mentioned(t, options.connectors ?? [])
   const done = (route: Omit<Route, 'intent' | 'complexity' | 'project' | 'write'> & Partial<Route>): RouteResult => {
     const merged = { ...base, write: false, ...route }
+    const [only, more] = merged.steps
+    if (linked && only && !more && !only.provider) merged.steps = [{ ...only, provider: 'claude', note: `${linked} yalnız Claude'da bağlı` }]
     const write = !readOnly && merged.steps.some(s => writes(s, options.agents))
     return { parsed, route: { ...merged, write, project: merged.project || merged.steps.some(s => s.kind !== 'chat') } }
   }

@@ -110,6 +110,7 @@ export interface RouteStep {
   stage: number
   provider?: ProviderId | null
   model?: string | null
+  note?: string
 }
 
 export interface Route {

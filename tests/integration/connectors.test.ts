@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it } from 'node:test'
-import type { McpServer, Task } from '../../src/shared/types/domain.ts'
+import type { McpServer, ProviderId, Task } from '../../src/shared/types/domain.ts'
 import { studio } from '../studio.ts'
 
 const gmail = { name: 'Gmail', url: 'https://gmail.ornek/mcp', tools: { ara: true, gonder: false } }
@@ -79,6 +79,17 @@ describe('Claude hesabındaki bağlantılar (araç ve hesap yanıtları sahte)',
     const task = await s.wait(s.send('Merhaba [hesap:Gmail/ara:{}]', { provider: 'claude' }).id)
     assert.deepEqual(s.tools(task), ['mcp denied Gmail: ara {}'])
     assert.deepEqual(s.permissions.pending(), [])
+  })
+
+  it('adı geçen bağlantı işi Claude\'a taşır; seçilen asistan değişmez', async () => {
+    const s = await ready({ Gmail: 'read' })
+    const plan = (provider: ProviderId | null) => s.engine.preview(s.project.id, { text: 'Gmail\'e taslak yaz', attachments: [], files: [], teamId: null, agentId: null, provider, model: null, skip: [] }).steps.map(x => [x.agentName, x.provider, x.note])
+    assert.deepEqual(plan(null), [['Backend Geliştirici', 'claude', 'Gmail yalnız Claude\'da bağlı']])
+    assert.deepEqual(plan('codex'), [['Backend Geliştirici', 'codex', null]])
+    const end = await s.wait(s.send('Gmail\'e bakıp taslak yaz [hesap:Gmail/ara:{}]').id)
+    assert.equal(end.status, 'succeeded', end.error ?? '')
+    assert.deepEqual([s.tools(end), s.calls().map(c => c.provider)], [['mcp done Gmail: ara {}'], ['claude']])
+    assert.match(s.reply(end).content, /HESAPTA ÇALIŞTI ara/)
   })
 
   it('Codex ve Antigravity adımı bağlantıları görmez', async () => {

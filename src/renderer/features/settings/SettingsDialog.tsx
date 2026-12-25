@@ -1,6 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { providerIds, providerNames, type Settings } from '../../../shared/constants/settings.ts'
-import type { McpServer, ProviderId } from '../../../shared/types/domain.ts'
+import type { McpConnector, McpServer, ProviderId } from '../../../shared/types/domain.ts'
 import { Icon, ProviderMark } from '../../components/icons.tsx'
 import { attempt, Button, confirm, Dialog, IconButton, Input, Loading, Select, Switch, toast } from '../../components/ui.tsx'
 import { useQuery } from '../../hooks/use.ts'
@@ -125,16 +125,20 @@ function Connectors() {
   const [found, retry] = useQuery(async () => (installed ? await call('mcp.connectors').catch((e: Error) => e.message) : []), [installed])
   if (!installed) return null
   const list = Array.isArray(found) ? found.toSorted((a, b) => Number(b.name in first) - Number(a.name in first) || a.name.localeCompare(b.name, 'tr')) : []
-  const ready = list.filter(c => c.ready || c.name in saved)
+  // Adresi değişen bağlantı görevlerde de kapalıdır; hesaptan kalkan kapatılabilsin diye görünür.
+  const modeOf = (c: McpConnector) => (saved[c.name]?.url === c.url ? saved[c.name]!.mode : 'off')
+  const gone = found ? Object.keys(saved).filter(name => !list.some(c => c.name === name)) : []
+  const ready = list.filter(c => c.ready || modeOf(c) !== 'off')
   const closed = list.filter(c => !ready.includes(c)).map(c => c.name)
+  const select = (name: string, value: McpServer['mode']) => <Select label={`${name} bağlantısı`} value={value} options={mcpModes} onChange={mode => void attempt(async () => { await call('mcp.connector', { name, mode }) })} />
   return <><h4>Claude hesabındaki bağlantılar</h4>
     <p className="faint">Yalnız Claude'un yaptığı adımlarda çalışır; Codex ve Antigravity bunları görmez.</p>
     {!found && <Loading />}
     {typeof found === 'string' && <p className="error-text">{found} <button type="button" className="link" onClick={retry}>Yeniden dene</button></p>}
     {ready.map(c => <div key={c.name} className="setting"><span>{c.name}{c.ready
       ? <small>{c.tools} araç, {c.reads} tanesi yalnız okur</small>
-      : <small className="error-text">Claude hesabında yeniden oturum istiyor.</small>}</span>
-      <Select label={`${c.name} bağlantısı`} value={saved[c.name]?.mode ?? 'off'} options={mcpModes} onChange={mode => void attempt(async () => { await call('mcp.connector', { name: c.name, mode }) })} /></div>)}
+      : <small className="error-text">Claude hesabında yeniden oturum istiyor.</small>}</span>{select(c.name, modeOf(c))}</div>)}
+    {gone.map(name => <div key={name} className="setting"><span>{name}{Array.isArray(found) && <small className="error-text">Claude hesabında artık yok.</small>}</span>{select(name, saved[name]!.mode)}</div>)}
     {Array.isArray(found) && !list.length && <p className="faint">Claude hesabında bağlantı yok. Claude ayarlarındaki bağlantılar sayfasından eklediğinde burada görünür.</p>}
     {closed.length > 0 && <p className="faint">Oturumu açık olmayanlar: {closed.join(', ')}. Claude ayarlarındaki bağlantılar sayfasından açılır.</p>}</>
 }

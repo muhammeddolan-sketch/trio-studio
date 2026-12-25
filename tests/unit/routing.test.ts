@@ -48,6 +48,20 @@ test('istek doğru uzmana gider, basit iş ekip çalıştırmaz', () => {
   for (const [text, expected] of Object.entries(cases)) assert.equal(run(text), expected, text)
 })
 
+test('adı geçen hesap bağlantısı tek adımlı işi Claude\'a verir, seçilen asistana dokunmaz', () => {
+  const connectors = ['Gmail', 'Google Calendar', 'Google Drive', 'Google Cloud BigQuery', 'Slack', 'Canva', 'OpenSEO', 'Claude Docs']
+  const steps = (text: string, extra = {}) => routeMessage(text, { ...options, connectors, ...extra }).route.steps.map(s => [s.provider ?? null, s.note?.split(' yalnız')[0]])
+  const cases: Record<string, string | undefined> = {
+    'Slack\'e deploy bitti yaz': 'Slack', 'slacke deploy bitti yaz': 'Slack', 'takvimime yarına toplantı ekle': 'Google Calendar', 'maillerimi oku, README\'ye ekle': 'Gmail',
+    'Gmail\'deki faturayı bul': 'Gmail', 'Drive\'daki sözleşmeyi README\'ye ekle': 'Google Drive', 'BigQuery\'deki tabloyu ekle': 'Google Cloud BigQuery', 'OpenSEO ile anahtar kelime bul': 'OpenSEO',
+    'canvas çizimini düzelt': undefined, 'sürücü (driver) kodunu düzelt': undefined, 'Butonu düzelt': undefined, 'claude.ts dosyasını düzelt': undefined
+  }
+  for (const [text, name] of Object.entries(cases)) assert.deepEqual(steps(text), [[name ? 'claude' : null, name]], text)
+  assert.deepEqual(steps('@codex Slack\'e yaz'), [['codex', undefined]])
+  assert.deepEqual(steps('Slack\'e yaz', { connectors: [] }), [[null, undefined]])
+  assert.ok(steps('@ekip Slack butonunu ekle').length > 1 && steps('@ekip Slack butonunu ekle').every(([p]) => !p))
+})
+
 test('büyük iş tam ekibi önerir, aşamalar sıralıdır', () => {
   const { route } = routeMessage('Yeni bir uygulamayı baştan sona geliştir.', options)
   assert.equal(route.complexity, 'complex')
