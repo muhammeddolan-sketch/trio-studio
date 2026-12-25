@@ -11,10 +11,12 @@ const verdicts: [string, string][] = [['ask', 'Sor'], ['deny', 'İzin verme']]
 
 export const settingsPages: Record<SettingsPage, { label: string; icon: IconName; prefix?: string; intro?: string; fields?: Field[] }> = {
   general: { label: 'Genel', icon: 'settings', prefix: 'general', fields: [
+    { key: 'general.autoUpdate', label: 'Otomatik güncelle', hint: 'Kurulu uygulama açılışta yeni sürümü indirir ve kapanırken yükler.', type: 'switch' },
     { key: 'general.openLast', label: 'Açılışta son projeyi aç', type: 'switch' }, { key: 'general.confirmClose', label: 'Görev sürerken kapatmadan önce sor', type: 'switch' }] },
   appearance: { label: 'Görünüm', icon: 'palette', prefix: 'appearance', fields: [
     { key: 'appearance.scale', label: 'Ölçek', type: 'choice', options: [0.9, 1, 1.1, 1.25, 1.5, 1.75, 2].map(v => [v, `%${Math.round(v * 100)}`]) },
     { key: 'appearance.motion', label: 'Animasyonlar', type: 'choice', options: [['auto', 'Sistem', 'Windows ayarını izler'], ['on', 'Açık'], ['off', 'Kapalı']] }] },
+  accounts: { label: 'Hesaplarım', icon: 'users' },
   providers: { label: 'Sağlayıcılar ve modeller', icon: 'link' },
   agents: { label: 'Uzmanlar', icon: 'chat' },
   teams: { label: 'Ekipler', icon: 'users' },
@@ -38,6 +40,8 @@ export const settingsPages: Record<SettingsPage, { label: string; icon: IconName
   skills: { label: "Skill'ler", icon: 'book', prefix: 'skills', intro: "Claude, Codex ve Antigravity için kurduğun ve eklentilerinden gelen skill'ler. Mesajın başına / yazıp seçtiğin o görevde kullanılır. Burada açtıklarının adı ve açıklaması her proje görevine eklenir, asistan uygun görürse kendisi okur." },
   mcp: { label: 'MCP sunucuları', icon: 'server', prefix: 'mcp', intro: "Claude, Codex ve Antigravity'de tanımladığın ve eklentilerinden gelen sunucular. Burada açtığını hangi asistan çalışırsa çalışsın kullanabilir. Sunucuların yaptığını Trio geri alamaz; bu yüzden hepsi kapalı başlar." },
   tasks: { label: 'Görevler', icon: 'clipboard', prefix: 'tasks', fields: [
+    { key: 'tasks.commandRounds', label: 'Komuttan sonra devam turu', hint: 'Yazma ve plan görevlerinde komut sonucu veya ret sonrası devam eder. Her tur ek model kotası kullanabilir. 0 kapatır.', type: 'number', min: 0, max: 10 },
+    { key: 'tasks.docs', label: 'Kod değişince belgeleri de güncelle', hint: 'Yazma görevlerinde asistandan ilgili belgeleri güncellemesini ister.', type: 'switch' },
     { key: 'tasks.parallel', label: 'Aynı anda en çok görev', type: 'number', min: 1, max: 6 }, { key: 'tasks.perProvider', label: 'Araç başına en çok çağrı', type: 'number', min: 1, max: 4 },
     { key: 'tasks.timeoutMinutes', label: 'Adım süre sınırı', type: 'number', min: 1, max: 90, unit: 'dk' }, { key: 'tasks.fixRounds', label: 'Denetim hata bulursa düzeltme turu', type: 'number', min: 0, max: 3 }] },
   editor: { label: 'Düzenleyici', icon: 'edit', prefix: 'editor', fields: [

@@ -16,7 +16,8 @@ export interface ProjectSettings {
   excludes: string[]
   verify: VerifyCommand[]
   obsidianPage: string | null
-  autonomy: 'inherit' | 'controlled' | 'ask'
+  autonomy: 'inherit' | 'controlled' | 'ask' | 'trusted' | 'readonly' | 'custom'
+  denied?: (typeof projectDenyActions)[number][]
 }
 
 export interface Project {
@@ -206,6 +207,10 @@ export interface TaskEvent {
 }
 
 export type ToolAction = 'read' | 'search' | 'edit' | 'create' | 'delete' | 'command' | 'mcp' | 'other'
+
+export const projectDenyActions = [
+  'file.create', 'file.modify', 'file.delete', 'command.run', 'package.install', 'package.remove', 'git.push'
+] as const satisfies readonly ActionKind[]
 
 export type ActionKind =
   | 'file.create' | 'file.modify' | 'file.delete' | 'package.install' | 'package.remove'

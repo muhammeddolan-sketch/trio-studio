@@ -84,6 +84,7 @@ export interface RouteOptions {
   teams: Team[]
   teamId?: string | null
   agentId?: string | null
+  lastDeveloper?: () => string | undefined
   hasFiles?: boolean
   skills?: string[]
   /** Claude hesabından açılmış bağlantılar; bunları başka asistan çağıramaz. */
@@ -99,6 +100,10 @@ export interface RouteResult {
 export function routeMessage(raw: string, options: RouteOptions): RouteResult {
   const parsed = parseInput(raw, options.agents, options.skills)
   const t = fold(parsed.text)
+  const resume = !parsed.command && !parsed.agents.length && !parsed.team && !options.agentId && !options.teamId
+    && /^(?:(?:tamam|onayliyorum),?\s+)?devam\s+et[.!]*$/.test(t.trim())
+  const previousId = resume ? options.lastDeveloper?.() : undefined
+  const previous = previousId && options.agents.find(a => a.id === previousId && a.canWrite && a.enabled)
   const polite = rx.polite.test(t)
   const limited = t.replace(rx.limit, ' ')
   const rest = limited.replace(/\b(degistirme|dokunma)\b/g, ' ')
@@ -113,7 +118,8 @@ export function routeMessage(raw: string, options: RouteOptions): RouteResult {
   const main = order ?? t
   let intent: StepKind
   let special: string | null = null
-  if (parsed.command) intent = commandIntent[parsed.command] ?? 'chat'
+  if (previous) intent = 'code'
+  else if (parsed.command) intent = commandIntent[parsed.command] ?? 'chat'
   else if (rx.performance.test(t) && (inProject || wantsChange || rx.review.test(t))) {
     intent = wantsChange && !rx.review.test(t) ? 'code' : 'review'
     special = 'performance'
@@ -137,6 +143,7 @@ export function routeMessage(raw: string, options: RouteOptions): RouteResult {
   const fallback = byKey('chat') ?? options.agents[0]
   if (!fallback) throw new Error('Bu projede etkin uzman yok. Ayarlardan bir uzmanı etkinleştir.')
   const developer = () => {
+    if (previous) return previous
     if (special) return byKey(special)
     const front = rx.frontend.test(t)
     const back = rx.backend.test(t)

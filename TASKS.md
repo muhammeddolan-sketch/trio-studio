@@ -37,7 +37,16 @@
 - [x] Limit dolması: gerçek araçlar, limit hatası veren sahte modelle (`tests/cli/limit.test.ts`)
 - [x] Denemelerde bulunanlar: "nasıl" geçen uzun istek araştırma sanılıyordu; Antigravity'ye bağlı dosyalar gitmiyordu; tek araçla çalışırken limit dolunca görev düşüyordu
 - [x] Kod incelemesinde çıkan 13 hata, her biri testiyle. En önemlisi: yarıda kalan adım yeniden denenirken kullanıcının o sırada değiştirdiği dosya sorulmadan eziliyordu
-- [ ] Gerçek modelle iki dakikadan uzun görev; hesabın limitinin gerçekten dolması
+- [x] Gerçek modelle iki dakikadan uzun görev (0.7.2): Codex 135 sn, komut onayından sonra kendisi devam etti
+- [ ] Hesabın limitinin gerçekten dolması
+
+## 0.7.2
+- [x] Komut onayından veya redden sonra görev devam eder; "devam et" son geliştirme uzmanına gider
+- [x] Proje yetkileri: salt okunur, özel, komutlara tam izin
+- [x] Arka planda başka projeye görev, görev önceliği, bildirim listesi, karşılama ve Hesaplarım ekranları
+- [x] Git: dal açma, dal değiştirme, pull
+- [~] Ollama ile yerel soru: yalnız sahte yanıtla sınandı
+- [x] Otomatik güncelleme: kurulu uygulama yeni sürümü yerel sunucudan indirdi, kapanışta kurdu
 
 ## v0.5 – v0.9 aşamaları
 - [x] v0.5 hafıza ve dosya seçimi çekirdeği · [x] ekranı
@@ -50,8 +59,9 @@
 - [x] Var olan ekranların Electron uçtan uca testleri
 - [x] Uzun sohbet (2.000 mesaj) ve çok dosya (5.000) ölçümü; sanal liste gerekmiyor
 - [x] Hata senaryoları arayüzde: araç kurulu değil, internet yok, bozuk veritabanından dönüş
-- [ ] Testi olmayanlar: Windows bildirimi, fiziksel monitörler arası DPI geçişi
+- [x] Windows bildirimi kurulu uygulamada elle denendi (otomatik testi yok)
+- [ ] Farklı ölçekli fiziksel monitörler arası geçiş
 - [x] Üç gerçek araçla birer küçük dosya değişikliği (`tests/live`)
 - [x] Kurulum dosyası ve simge; kurma, açıkken üstüne kurma ve kaldırma gerçek dosyayla denendi, veri klasörü değişmedi
-- [ ] Kod imzası (sertifika ister) ve kendiliğinden güncelleme
+- [ ] Kod imzası (sertifika ister)
 - [ ] electron-builder 27 kararlı olunca yükseltme: kalan 8 güvenlik uyarısı yalnız paketleme aracında

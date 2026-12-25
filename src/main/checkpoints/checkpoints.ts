@@ -6,7 +6,7 @@ import { applyPatch, diffArrays, diffLines, structuredPatch, type StructuredPatc
 import type { Checkpoint, CheckpointFile } from '../../shared/types/domain.ts'
 import { newId, type Db } from '../database/db.ts'
 import type { Projects } from '../projects/projects.ts'
-import { resolveInside } from '../projects/safety.ts'
+import { normalizeRel, resolveInside } from '../projects/safety.ts'
 import type { Bus } from '../services/bus.ts'
 
 export interface Change {
@@ -260,6 +260,29 @@ export class Checkpoints {
         folder = path.dirname(folder)
       }
     }
+  }
+
+  createEntry(projectId: string, rel: string, dir: boolean) {
+    const clean = normalizeRel(rel)
+    const target = resolveInside(this.#projects.get(projectId).path, clean)
+    if (fs.existsSync(target)) throw new Error('Bu adda bir öğe zaten var.')
+    if (dir) fs.mkdirSync(target, { recursive: true })
+    else {
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.writeFileSync(target, '', { flag: 'wx' })
+    }
+    return clean
+  }
+
+  renameEntry(projectId: string, from: string, to: string) {
+    const source = resolveInside(this.#projects.get(projectId).path, normalizeRel(from))
+    const clean = normalizeRel(to)
+    const target = resolveInside(this.#projects.get(projectId).path, clean)
+    if (!fs.existsSync(source)) throw new Error('Kaynak bulunamadı.')
+    if (fs.existsSync(target) && source.toLowerCase() !== target.toLowerCase()) throw new Error('Bu adda bir öğe zaten var.')
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.renameSync(source, target)
+    return clean
   }
 
   /** Kullanıcının elle kaydettiği dosya. Dosya dışarıda değiştiyse ezmez. */

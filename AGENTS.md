@@ -9,7 +9,7 @@ Claude Code, Codex ve Antigravity'yi tek Windows uygulamasında birleştirir. Ar
 - `npm run build` derler, `npm start` çalıştırır, `npm run check` tip denetimi ve testler.
 - `npm run test:cli` kurulu gerçek araçları yerel sahte modelle sınar: kota harcamaz. Araç güncellenince veya `providers/` değişince çalıştır; yalıtım ve MCP yolu burada kanıtlanır.
 - `npm run test:e2e` Electron testleri, `npm run test:live` gerçek CLI çağrıları (kota harcar, istenmeden çalıştırma). `TRIO_LIVE=codex` yalnız o aracı çalıştırır.
-- `npm run package` (önce `build`) `release/win-unpacked`, `npm run setup` (derlemeyi kendi yapar) kurulum dosyasını da üretir. Kurulum dosyası depoya girmez, GitHub sürümüne eklenir. Denemek için kurarsan Başlat menüsü ve masaüstü kısayolları ona döner.
+- `npm run package` (önce `build`) `release/win-unpacked`, `npm run setup` (derlemeyi kendi yapar) kurulum dosyasını da üretir. Kurulum dosyası depoya girmez, GitHub sürümüne aynı derlemenin `latest.yml` dosyasıyla birlikte eklenir; o eksikse otomatik güncelleme çalışmaz. Denemek için kurarsan Başlat menüsü ve masaüstü kısayolları ona döner.
 - Paketi sınamak: `TRIO_EXE=<exe yolu>` ile `npm run test:e2e`. `TRIO_SHOTS=<klasör>` yerleşim görüntülerini yazar.
 
 ## Kurallar
@@ -17,7 +17,7 @@ Claude Code, Codex ve Antigravity'yi tek Windows uygulamasında birleştirir. Ar
 - Proje dosyasına yazan tek yer `checkpoints/`. Yol denetimi `projects/safety.ts`. İzin kararı `permissions/`.
 - Renderer'a güvenme: her IPC girdisi `ipc/` içinde doğrulanır.
 - Araç, MCP sunucusuna doğrudan bağlanmaz: her çağrı `mcp/` geçidinden ve izin kapısından geçer. Hesap bağlantıları Claude'da aynı kapıya sorar.
-- Model çıktısı komut değildir. Komut yalnızca kullanıcı onayıyla çalışır.
+- Model çıktısı komut değildir. Komut yalnızca kullanıcı onayıyla çalışır; istisna, kullanıcının tam izin verdiği projedir.
 - Sağlayıcı çıktısını yalnızca `providers/<ad>.ts` bilir.
 - İstek yönlendirmesi `orchestrator/router.ts` içindeki kurallardır. Yanlış anlaşılan bir istek önce `tests/unit/routing.test.ts` tablosuna örnek olarak girer.
 - Önizlenen sayfaya köprü (preload) verilmez; adres denetimi `integrations/previewPage.ts` içindedir.

@@ -46,9 +46,18 @@ function TaskPanel() {
   const done = tasks.filter(t => !activeStatuses.includes(t.status))
   const [over, setOver] = useState<string | null>(null)
   const loose = approvals.filter(a => !a.taskId)
+  const [notices, setNotices] = useState(false)
+  const pending = tasks.filter(t => t.status === 'approval' || approvals.some(a => a.taskId === t.id))
+  const recent = done.filter(t => t.status !== 'cancelled' && !pending.includes(t)).sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0))
   if (!tasks.length && !loose.length) return <Empty icon="clipboard" title="Görev yok"><p>Gönderdiğin her istek burada izlenir.</p></Empty>
   return <div className="scroll panel-body">
+    <Button small icon="bell" onClick={() => setNotices(!notices)}>{notices ? 'Tüm görevlere dön' : `Bildirimler · ${pending.length + loose.length} onay bekliyor`}</Button>
     {loose.map(a => <ApprovalCard key={a.id} approval={a} />)}
+    {notices ? <>
+      {pending.map(t => <TaskRow key={t.id} task={t} />)}
+      <div className="section-title"><span>Son sonuçlar</span></div>
+      {recent.slice(0, 30).map(t => <TaskRow key={t.id} task={t} />)}
+    </> : <>
     {active.length > 0 && <div className="section-title"><span>Aktif</span></div>}
     {active.map(t => <TaskRow key={t.id} task={t} />)}
     {queued.length > 0 && <div className="section-title"><span>Sırada</span></div>}
@@ -57,6 +66,7 @@ function TaskPanel() {
       onDrop={e => { const id = e.dataTransfer.getData('trio/task'); setOver(null); if (id && id !== t.id) void attempt(() => call('tasks.update', { id, before: t.id })) }}><TaskRow task={t} first={queued[0]} /></div>)}
     {done.length > 0 && <div className="section-title"><span>Geçmiş</span></div>}
     {done.map(t => <TaskRow key={t.id} task={t} />)}
+    </>}
   </div>
 }
 
@@ -65,6 +75,10 @@ function TaskRow({ task: t, first }: { task: Task; first?: Task }) {
   const now = useNow(running)
   const act = (channel: 'tasks.cancel' | 'tasks.pause' | 'tasks.resume' | 'tasks.retry') => () => void attempt(() => call(channel, { id: t.id }))
   const items: MenuItem[] = [
+    ...(t.status === 'queued' ? ([-1, 0, 1] as const).map((priority, i) => ({
+      label: `${['Düşük', 'Normal', 'Yüksek'][i]} öncelik${priority === t.priority ? ' ✓' : ''}`,
+      run: () => void attempt(() => call('tasks.update', { id: t.id, priority }))
+    })) : []),
     ...(t.status === 'queued' && first && first.id !== t.id ? [{ label: 'En öne al', icon: 'send' as const, run: () => void attempt(() => call('tasks.update', { id: t.id, before: first.id })) }] : []),
     ...(['queued', ...(t.steps.length > 1 ? ['running'] : [])].includes(t.status) ? [{ label: t.status === 'running' ? 'Bu adımdan sonra duraklat' : 'Duraklat', icon: 'pause' as const, run: act('tasks.pause') }] : []),
     ...(['paused', 'quota', 'recovery'].includes(t.status) ? [{ label: 'Sürdür', icon: 'play' as const, run: act('tasks.resume') }] : []),

@@ -138,4 +138,7 @@ aside.right.over { position: absolute; inset: 0 0 0 auto; width: min(320px, 90%)
   .diff-layout { flex: none } .diff-layout > nav { max-height: 62px } .diff { flex: none; height: 180px } .commit .field { min-height: 0; height: 32px; padding-block: 5px }
 }
 @media (max-height: 260px) { .route, .start > div, .compose-box .chips { display: none } .chat-inner { padding-block: 4px } .composer { padding-bottom: 3px } .compose-box { padding: 3px 5px; gap: 0 } .compose-box textarea { padding-block: 2px; min-height: 25px } .pages { padding-bottom: 2px } .pages button { height: 24px } .center-tabs { padding-bottom: 0 } .center-tabs button:first-child, .tab-close { height: 22px } .commit { gap: 4px } .dialog-body { padding-block: 0 } .dialog-box > header { padding: 4px 6px 2px 12px } .dialog-box > footer { padding: 4px 12px 6px } .palette { height: auto } }
+@media (max-height: 260px) {
+  .compose-box textarea { max-height: max(25px, calc(100vh - 175px)) }
+}
 @media (forced-colors: active) { .switch, .check, .select, .field, .popover, .dialog, .btn { border: 1px solid } }

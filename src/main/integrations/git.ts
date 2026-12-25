@@ -14,7 +14,7 @@ export interface GitStatus {
 export interface GitCommit { hash: string; author: string; at: number; subject: string }
 
 /** Depo ayarındaki dış programlar (fsmonitor, diff aracı) çalıştırılmaz; ağ parolası sorulmaz. */
-function git(root: string, args: string[], { timeout = 20_000, alsoOk, input }: { timeout?: number; alsoOk?: number; input?: string } = {}) {
+export function git(root: string, args: string[], { timeout = 20_000, alsoOk, input }: { timeout?: number; alsoOk?: number; input?: string } = {}) {
   return new Promise<string>((resolve, reject) => {
     const child = execFile('git', ['-c', 'core.fsmonitor=false', '-c', 'core.quotepath=false', '-c', 'color.ui=false', ...args], {
       cwd: root, windowsHide: true, timeout, maxBuffer: 20_000_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C.UTF-8' }
@@ -53,6 +53,10 @@ const read = async (root: string) => parseStatus(await git(root, ['status', '--p
 const remoteOf = async (root: string) => { const all = (await git(root, ['remote'])).split('\n').filter(Boolean); return all.includes('origin') ? 'origin' : all[0] ?? null }
 
 export const Git = {
+  async branches(root: string) {
+    if (!(await Git.status(root)).repo) throw new Error('Proje bir Git deposu değil.')
+    return (await git(root, ['for-each-ref', '--format=%(refname:strip=2)', 'refs/heads'])).split(/\r?\n/).filter(Boolean)
+  },
   async status(root: string): Promise<GitStatus> {
     const none: GitStatus = { repo: false, branch: null, upstream: null, ahead: 0, behind: 0, files: [], target: null, merging: false }
     const top = await git(root, ['rev-parse', '--show-toplevel']).catch((error: Error) => { if (/kurulu değil/.test(error.message)) throw error; return '' })

@@ -21,6 +21,7 @@ export interface Draft {
 export const emptyDraft: Draft = { text: '', files: [], excluded: [], attachments: [], teamId: null, agentId: null, provider: null, model: null, skip: [] }
 
 export type SettingsPage =
+  | 'accounts'
   | 'general' | 'appearance' | 'providers' | 'agents' | 'teams' | 'quota' | 'memory' | 'index' | 'permissions' | 'skills' | 'mcp' | 'tasks' | 'editor' | 'terminal' | 'obsidian' | 'shortcuts' | 'notifications' | 'storage' | 'about'
 export type View =
   | { kind: 'settings'; page: SettingsPage } | { kind: 'palette'; mode: 'commands' | 'files' } | { kind: 'projects' } | { kind: 'project' }

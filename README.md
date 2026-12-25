@@ -12,12 +12,12 @@ The interface, code comments and internal docs are in Turkish. Names in the code
 
 - **Picks one tool per request.** Routing uses local rules, so it costs no quota. Write `@Claude`, `@Codex` or `@Antigravity` to choose yourself, or `@ekip` to run a team.
 - **Keeps tools out of your project folder.** They work on a copy that leaves out `.env` and other secret files. Trio takes the diff, checks your permission settings and writes the change. You can undo a whole task, one file, or one part of a file.
-- **Asks before running commands in your project.** A tool can only request a command. Checks such as tests run by themselves only if you approved them for that earlier.
+- **Asks before running commands in your project.** A tool can only request a command. After you answer, the task goes on with the result. Checks such as tests run by themselves only if you approved them for that earlier. You can lift this for a project you trust, or make a project read-only.
 - **Uses your skills and MCP servers in all three tools.** Trio lists the ones set up in Claude Code, Codex and Antigravity, including those from Claude Code and Antigravity plugins. Pick a skill with `/name`, or let Claude and Codex choose from the ones you switch on. Trio asks before each MCP call.
 - **Uses the services connected to your Claude account,** such as Gmail, Google Drive or Slack. Only Claude can call them, so a request that names one goes to Claude.
 - **Shows how much of your limits is left.** When a limit runs low, Trio moves to a cheaper model or another tool and tells you. You set the thresholds. If a limit runs out and no other tool can take over, the task waits until it resets.
 - **Runs tasks in parallel.** It also keeps a memory for each project and finds the files related to a request.
-- **Covers the work around the chat.** There is a code editor, a terminal, Git (review, commit, push) and a preview of your local site at desktop, tablet and phone sizes. You can send selected code, a console error or a picture of the page to a tool.
+- **Covers the work around the chat.** There is a code editor, a terminal, Git (review, commit, push, pull, branches) and a preview of your local site at desktop, tablet and phone sizes. You can send selected code, a console error or a picture of the page to a tool.
 - **Can write decisions and measurements to an Obsidian vault.** This follows the author's own vault, so yours needs an `AGENTS.md`, a `Bilgi/Kayıt.md` and a `Projeler` folder.
 
 ![Reviewing a change line by line](docs/fark.png)
@@ -34,7 +34,7 @@ Download `Trio-Studio-Setup-<version>.exe` from the [latest release](https://git
 
 **The setup file is not code-signed**, so Windows may warn that it protected your PC. To continue, choose **More info → Run anyway**. Each release lists the SHA-256 of its file. You can also build the setup yourself, as described below.
 
-To update, run the newer setup over the old one. Chats, settings and backups are in `%APPDATA%\Trio Studio`. Updating and uninstalling both leave that folder alone, so delete it yourself if you want the data gone.
+From 0.7.2 on, the installed app checks GitHub for a new version when it starts, downloads it and installs it when you close the app. You can turn this off under Ayarlar → Genel → Otomatik güncelle. To update from an older version, run the newer setup over the old one. Chats, settings and backups are in `%APPDATA%\Trio Studio`. Updating and uninstalling both leave that folder alone, so delete it yourself if you want the data gone.
 
 ## Run from source
 
@@ -50,7 +50,7 @@ npm start
 
 `npm run setup` builds the setup file in `release`. `npm run package` builds only the app, in `release/win-unpacked`.
 
-`npm install` currently reports security warnings. They all come from `electron-builder`, which is only used for packaging and is not part of the app. The fixes are in its version 27, which is still in alpha.
+`npm install` currently reports security warnings. Almost all come from `electron-builder`, which is only used for packaging and is not part of the app. The fixes are in its version 27, which is still in alpha. One is in the app: `semver`, used by the updater. The warning is about parsing version ranges, and the updater only parses and compares single version numbers.
 
 Trio looks for each tool in its default install folder, in `PATH` and in npm's global folder. If one shows as "bulunamadı" (not found), enter the path of its `.exe` or npm `.cmd` file under Ayarlar → Sağlayıcılar ve modeller → Program yolu.
 
@@ -64,11 +64,11 @@ Trio looks for each tool in its default install folder, in `PATH` and in npm's g
 
 ## Status
 
-Version 0.7.1, a personal project. The automated tests drive the real app, but the tool replies in them are simulated. A smaller set runs the real tools against a simulated model. It checks skills, MCP calls and running out of a limit, and that hooks and servers inside a project do not start by themselves.
+Version 0.7.2, a personal project. The automated tests drive the real app, but the tool replies in them are simulated. A smaller set runs the real tools against a simulated model. It checks skills, MCP calls and running out of a limit, and that hooks and servers inside a project do not start by themselves.
 
 With the real models, each of these has been tried once: a small edit per tool, a five-step team task that used all three, a small app written from scratch by Codex in under two minutes, and a question about an image to Claude and to Codex. Longer tasks and calls to an account service such as Gmail have not been tried.
 
-Not built yet: code signing, automatic updates. macOS and Linux are untested.
+Not built yet: code signing. macOS and Linux are untested.
 
 ## Change it
 

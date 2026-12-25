@@ -60,26 +60,13 @@ export class Files {
   }
 
   create(projectId: string, rel: string, dir: boolean) {
-    const clean = normalizeRel(rel)
-    const target = this.absolute(projectId, clean)
-    if (fs.existsSync(target)) throw new Error('Bu adda bir öğe zaten var.')
-    if (dir) fs.mkdirSync(target, { recursive: true })
-    else {
-      fs.mkdirSync(path.dirname(target), { recursive: true })
-      fs.writeFileSync(target, '', { flag: 'wx' })
-    }
+    const clean = this.#checkpoints.createEntry(projectId, rel, dir)
     this.#touched(projectId, clean)
     return clean
   }
 
   rename(projectId: string, from: string, to: string) {
-    const source = this.absolute(projectId, from)
-    const clean = normalizeRel(to)
-    const target = this.absolute(projectId, clean)
-    if (!fs.existsSync(source)) throw new Error('Kaynak bulunamadı.')
-    if (fs.existsSync(target) && source.toLowerCase() !== target.toLowerCase()) throw new Error('Bu adda bir öğe zaten var.')
-    fs.mkdirSync(path.dirname(target), { recursive: true })
-    fs.renameSync(source, target)
+    const clean = this.#checkpoints.renameEntry(projectId, from, to)
     this.#touched(projectId, from, clean)
     return clean
   }

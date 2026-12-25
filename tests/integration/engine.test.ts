@@ -9,6 +9,18 @@ const base = { 'src/login.js': 'eski', 'src/button.css': '.btn{}', '.env': 'ANAH
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
+  it('devam isteği yalnız aynı sohbetteki son geliştirme işini izler', async () => {
+    const s = await studio(base)
+    const first = await s.wait(s.send('Butonun rengini değiştir.').id)
+    const same = { conversationId: first.conversationId }
+    await s.wait(s.send('Merhaba', same).id)
+    const next = await s.wait(s.send('devam et', same).id)
+    assert.equal(next.route.write, true)
+    assert.equal(next.steps[0]!.agentId, first.steps[0]!.agentId)
+    const other = await s.wait(s.send('devam et').id)
+    assert.equal(other.route.write, false)
+  })
+
   it('kod görevi kopyada çalışır, projeye geri dönüş noktasıyla yazar', async () => {
     const s = await studio(base)
     const task = await s.wait(s.send('API dosyasını düzelt [yaz:src/login.js=yeni] [hafiza:Oturum çerezde tutulur]').id)
@@ -214,6 +226,7 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
 
   it('komut isteği yalnız onayla ve bir kez çalışır', async () => {
     const s = await studio(base)
+    s.settings.set('tasks.commandRounds', 0)
     const task = await s.wait(s.send('sunucu dosyasını düzelt [istek:echo merhaba> kanit.txt]').id)
     assert.equal(task.status, 'succeeded')
     const [approval] = s.permissions.pending()
@@ -223,6 +236,57 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
     await assert.rejects(s.engine.decide(approval!.id, true), /sonuçlandı/)
     while (!s.processes.list(s.project.id)[0]?.finishedAt) await sleep(20)
     assert.match(readText(s.root, 'kanit.txt'), /merhaba/)
+  })
+
+  it('onaydan sonra aynı görevi sürdürür ve biten komutu yinelemez', async () => {
+    const s = await studio(base)
+    const task = await s.wait(s.send('API dosyasını düzelt [istek:echo tamam> sonuc.txt]').id)
+    assert.equal(task.status, 'approval')
+    const reply = s.conversations.messages(task.conversationId).messages.find(m => m.id === task.replyId)
+    assert.equal(reply?.status, 'streaming')
+    assert.equal(reply?.content, '')
+    const before = s.calls().length
+    await s.engine.decide(s.permissions.pending()[0]!.id, true)
+    const done = await s.wait(task.id, 'succeeded', 'failed')
+    assert.equal(done.status, 'succeeded', done.error ?? '')
+    assert.equal(s.calls().length, before + 1)
+    assert.equal(s.permissions.pending().length, 0)
+    assert.equal(s.processes.list(s.project.id).length, 1)
+    assert.match(readText(s.root, 'sonuc.txt'), /tamam/)
+  })
+
+  it('plan komut onayını bekler ve aynı görevde devam eder', async () => {
+    const s = await studio(base)
+    const task = await s.wait(s.send('/plan API değişikliğini planla [istek:echo tamam]').id)
+    assert.equal(task.status, 'approval')
+    await s.engine.decide(s.permissions.pending()[0]!.id, true)
+    const done = await s.wait(task.id, 'succeeded')
+    assert.equal(done.steps.at(-1)?.kind, 'plan')
+    assert.equal(done.steps.length, task.steps.length + 1)
+    assert.equal(s.permissions.pending().length, 0)
+  })
+
+  it('ret sonrasında komutu çalıştırmadan ve tekrar sormadan devam eder', async () => {
+    const s = await studio(base)
+    const task = await s.wait(s.send('API dosyasını düzelt [istek:echo deneme]').id)
+    const before = s.calls().length
+    await s.engine.decide(s.permissions.pending()[0]!.id, false)
+    await s.wait(task.id, 'succeeded')
+    assert.equal(s.calls().length, before + 1)
+    assert.equal(s.permissions.pending().length, 0)
+    assert.equal(s.processes.list(s.project.id).length, 0)
+  })
+
+  it('salt okunur görev yazamaz ve özel profil seçilen işlemi engeller', async () => {
+    const s = await studio(base)
+    s.projects.update(s.project.id, { settings: { autonomy: 'readonly' } })
+    const task = await s.wait(s.send('API dosyasını düzelt [yaz:src/login.js=yeni]').id)
+    assert.equal(task.route.write, false)
+    assert.equal(readText(s.root, 'src/login.js'), 'eski')
+    s.projects.update(s.project.id, { settings: { autonomy: 'custom', denied: ['file.create'] } })
+    const project = s.projects.get(s.project.id)
+    assert.equal(s.permissions.verdict(project, 'file.create'), 'deny')
+    assert.equal(s.permissions.verdict(project, 'file.modify'), 'ask')
   })
 
   it('bütün kotalar bitince bekler, yenilenince sürer', async () => {
@@ -415,11 +479,16 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
     const first = s.send('sunucu dosyasını düzelt [bekle:300] [yaz:b.txt=1]')
     const second = s.send('api düzelt [yaz:c.txt=1]', { dependsOn: [first.id] })
     assert.equal(s.engine.get(second.id).status, 'queued')
+    s.engine.update(second.id, { priority: 1 })
+    assert.equal(s.engine.get(second.id).priority, 1)
     s.engine.pause(second.id)
     await s.wait(first.id, 'succeeded')
     assert.equal(s.engine.get(second.id).status, 'paused')
+    assert.deepEqual(s.engine.taskCounts().map(row => ({ ...row })), [{ projectId: s.project.id, status: 'paused', total: 1 }])
+    assert.throws(() => s.engine.update(second.id, { priority: -1 }), /sırada değil/)
     s.engine.resume(second.id)
     await s.wait(second.id, 'succeeded')
+    assert.deepEqual(s.engine.taskCounts(), [])
   })
 
   it('eski yanıt yerinde yenilenir; gönderilemeyen istek sohbeti değiştirmez', async () => {

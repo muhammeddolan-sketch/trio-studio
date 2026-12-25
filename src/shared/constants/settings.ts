@@ -27,6 +27,7 @@ const byName = <T>(entry: Schema<T>): Schema<Record<string, T>> => ({
 export const settingDefs = {
   'general.confirmClose': def(true, s.boolean()),
   'general.openLast': def(true, s.boolean()),
+  'general.autoUpdate': def(true, s.boolean()),
   'appearance.motion': def<'auto' | 'on' | 'off'>('auto', s.oneOf('auto', 'on', 'off')),
   'appearance.scale': def(1, s.number(0.8, 2)),
   'appearance.layout': def(defaultLayout, s.object({
@@ -69,6 +70,8 @@ export const settingDefs = {
   'tasks.perProvider': def(2, s.int(1, 4)),
   'tasks.timeoutMinutes': def(15, s.int(1, 90)),
   'tasks.fixRounds': def(1, s.int(0, 3)),
+  'tasks.commandRounds': def(10, s.int(0, 10)),
+  'tasks.docs': def(false, s.boolean()),
   'obsidian.enabled': def(false, s.boolean()),
   'obsidian.vault': def<string | null>(null, text()),
   'obsidian.autoWrite': def(false, s.boolean()),

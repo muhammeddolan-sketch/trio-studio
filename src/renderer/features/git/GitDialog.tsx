@@ -5,7 +5,7 @@ import { useQuery } from '../../hooks/use.ts'
 import { call, type Output } from '../../lib/api.ts'
 import { ago, baseName, dateTime, parentName } from '../../lib/format.ts'
 import { app, openTerminal, show } from '../../stores/app.ts'
-import { openFile } from '../../stores/files.ts'
+import { files as editor, openFile, unsavedFiles } from '../../stores/files.ts'
 import { git, refreshGit } from '../../stores/git.ts'
 import { DiffView } from '../changes/ChangeDialog.tsx'
 import { UnsavedHint } from '../files/UnsavedHint.tsx'
@@ -21,7 +21,9 @@ export function GitDialog() {
   /** Kullanıcının değiştirdiği işaretler. Dokunulmayan dosya seçilidir; gizli dosya değildir. */
   const [marks, setMarks] = useState<Record<string, boolean>>({})
   const [message, setMessage] = useState('')
-  const [busy, setBusy] = useState<'commit' | 'push' | null>(null)
+  const [busy, setBusy] = useState<'commit' | 'push' | 'update' | null>(null)
+  const [branch, setBranch] = useState('')
+  const [branches] = useQuery(async () => status?.repo ? call('git.branches', { projectId }) : [], [projectId, status?.repo, status?.branch])
   useEffect(() => void refreshGit(), [])
 
   const files = [...status?.files ?? []].sort((a, b) => Number(b.code === 'conflict') - Number(a.code === 'conflict') || Number(a.secret) - Number(b.secret) || a.path.localeCompare(b.path, 'tr'))
@@ -32,7 +34,13 @@ export function GitDialog() {
   const conflicts = files.filter(f => f.code === 'conflict').length
   const close = () => show(null)
 
-  const work = async (kind: 'commit' | 'push', run: () => Promise<unknown>) => { setBusy(kind); await attempt(async () => { await run() }); setBusy(null); await refreshGit() }
+  const work = async (kind: 'commit' | 'push' | 'update', run: () => Promise<unknown>) => { setBusy(kind); await attempt(async () => { await run() }); setBusy(null); await refreshGit() }
+  const update = (operation: 'switch' | 'create' | 'pull', name: string) => work('update', async () => {
+    if (unsavedFiles(editor.get()).length) throw new Error('Önce açık dosyaları kaydet.')
+    if (!await call('git.update', { projectId, operation, branch: name })) return
+    setBranch('')
+    toast('Git işlemi tamamlandı.', 'success')
+  })
   const commit = () => work('commit', async () => {
     const secrets = picked.filter(f => f.secret).map(f => f.path)
     if (secrets.length && !await confirm({ title: "Gizli dosya commit'e girsin mi?", text: `${secrets.join(', ')} anahtar veya parola içeriyor olabilir. Commit gönderildikten sonra geri almak zordur.`, action: 'Yine de ekle', danger: true })) return
@@ -62,6 +70,14 @@ export function GitDialog() {
   </div>}>
     <div className="git-head"><Tabs label="Git" value={tab} onChange={setTab} tabs={[{ id: 'changes', label: 'Değişiklikler', badge: files.length }, { id: 'history', label: 'Geçmiş' }]} /><span className="grow" />
       <small>{[status.target ?? 'uzak depo yok', status.ahead && `${status.ahead} gönderilmedi`, status.behind && `${status.behind} alınmadı`].filter(Boolean).join(' · ')}</small></div>
+    <details><summary>Dallar ve güncelleme</summary>
+      {files.length > 0 ? <small>Önce değişikliklerini kaydet ve commit et.</small> : <div className="stack">
+        <div className="inline"><input className="field" aria-label="Yeni dal" placeholder="Yeni dal adı" value={branch} onChange={e => setBranch(e.target.value)} />
+          <Button small disabled={!!busy || !branch.trim()} onClick={() => update('create', branch.trim())}>Oluştur</Button></div>
+        {status.upstream && status.branch && <Button small disabled={!!busy} onClick={() => update('pull', status.branch!)}>Pull · {status.upstream}</Button>}
+        {branches?.filter(b => b !== status.branch).map(b => <Button small key={b} disabled={!!busy} onClick={() => update('switch', b)}>{b} dalına geç</Button>)}
+      </div>}
+    </details>
     {tab === 'history' ? !log ? <Loading /> : !log.length ? <Empty icon="clock" title="Henüz commit yok" />
       : <div className="scroll grow">{log.map(c => <div key={c.hash} className="row commit-row" title={dateTime(c.at)}><span className="grow">{c.subject}<small>{c.author} · {ago(c.at)}</small></span><code>{c.hash}</code></div>)}</div>
       : <>

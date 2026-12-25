@@ -8,6 +8,7 @@ import { hostPreview } from './integrations/previewPage.ts'
 import { createHandlers, dispatch } from './ipc/handlers.ts'
 import { isSecret, normalizeRel } from './projects/safety.ts'
 import { createStudio, type Studio } from './services/studio.ts'
+import { createRequire } from 'node:module'
 
 const here = import.meta.dirname
 const origin = 'app://trio'
@@ -97,6 +98,26 @@ function serve(request: Request) {
   } catch { return new Response(null, { status: 404 }) }
 }
 
+async function checkUpdates() {
+  if (!app.isPackaged || testDir || !studio.settings.get('general.autoUpdate')) return
+  const failed = () => {
+    if (!quitting) send({ type: 'toast', kind: 'error', text: 'Güncelleme alınamadı. Sonraki açılışta tekrar denenecek.' })
+  }
+  try {
+    const { autoUpdater } = createRequire(import.meta.url)('electron-updater') as typeof import('electron-updater')
+    autoUpdater.autoDownload = true
+    autoUpdater.autoInstallOnAppQuit = true
+    studio.bus.on(event => {
+      if (event.type === 'settings') autoUpdater.autoInstallOnAppQuit = studio.settings.get('general.autoUpdate')
+    })
+    autoUpdater.on('error', failed)
+    autoUpdater.on('update-downloaded', info => {
+      if (!quitting && autoUpdater.autoInstallOnAppQuit) send({ type: 'toast', kind: 'info', text: `Trio Studio ${info.version} kapanışta kurulacak.` })
+    })
+    await autoUpdater.checkForUpdates().catch(() => {}) // Hata olayı yukarıda işlenir.
+  } catch { failed() }
+}
+
 function createWindow() {
   const stateFile = path.join(app.getPath('userData'), 'pencere.json')
   let saved: { width?: number; height?: number; x?: number; y?: number; maximized?: boolean } = {}
@@ -114,6 +135,7 @@ function createWindow() {
     window?.setTitleBarOverlay({ ...overlay, height: Math.round(40 * scale) })
   }
   window.once('ready-to-show', () => {
+    void checkUpdates()
     zoom()
     if (saved.maximized) window?.maximize()
     // Test penceresi odağı almaz: ne çalışan kullanıcıyı böler ne de öbür test penceresindeki sürüklemeyi keser.
@@ -199,7 +221,8 @@ else {
         fakeCli: testCli ? JSON.parse(testCli) : null, home: testCli ? path.join(testDir, 'ev') : undefined, online,
         notify: (title, body, projectId) => {
           // isSupported() Başlat menüsüne bu exe'yi gösteren kısayol yazar; test buna hiç uğramaz.
-          if (testDir || window?.isFocused() || !Notification.isSupported()) return
+          // Arka planda açılan pencere küçültülse bile isFocused() true kalabiliyor.
+          if (testDir || (window?.isFocused() && !window.isMinimized()) || !Notification.isSupported()) return
           const notification = new Notification({ title, body })
           notification.on('click', () => { window?.show(); window?.focus(); send({ type: 'toast', kind: 'info', text: `${title}: ${studio.projects.get(projectId).name}` }) })
           notification.show()
@@ -212,6 +235,15 @@ else {
     }
     protocol.handle('app', serve)
     const handlers = createHandlers(studio, {
+      confirmGit: (folder, operation, branch) => dialog.showMessageBoxSync({
+        type: 'question', title: 'Git işlemi', message: operation, detail: `${folder}\n${branch}`,
+        buttons: ['Vazgeç', 'Uygula'], defaultId: 0, cancelId: 0
+      }) === 1,
+      confirmTrust: folder => dialog.showMessageBoxSync({
+        type: 'warning', message: 'Bu projede komutlara tam izin verilsin mi?',
+        detail: `${folder}\nModelin önerdiği komutlar ve paket işlemleri tekrar sorulmadan Windows hesabınızla çalışır. Proje dışındaki dosyalar da değişebilir veya silinebilir. Yalnızca güvendiğiniz projelerde açın.`,
+        buttons: ['Vazgeç', 'Tam izin ver'], defaultId: 0, cancelId: 0, noLink: true
+      }) === 1,
       pickFolder: async (title, from) => {
         const result = await dialog.showOpenDialog(window!, { title, defaultPath: from, properties: ['openDirectory', 'createDirectory'] })
         return result.canceled ? null : result.filePaths[0] ?? null

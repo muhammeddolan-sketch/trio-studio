@@ -3,10 +3,12 @@ import path from 'node:path'
 import { settingDefs, type SettingKey } from '../../shared/constants/settings.ts'
 import { s, type Schema } from '../../shared/schemas/schema.ts'
 import { pageUrl } from '../../shared/text.ts'
-import type { Attachment, MemoryCategory } from '../../shared/types/domain.ts'
+import { projectDenyActions, type Attachment, type MemoryCategory } from '../../shared/types/domain.ts'
 import type { AgentInput, TeamInput } from '../agents/agents.ts'
 import { listBackups } from '../database/db.ts'
 import { Git } from '../integrations/git.ts'
+import { updateWorkingTree } from '../checkpoints/git.ts'
+import { localAnswer, localModels } from '../providers/ollama.ts'
 import { findServers } from '../integrations/preview.ts'
 import { categories } from '../memory/memory.ts'
 import { classifyCommand } from '../permissions/permissions.ts'
@@ -14,6 +16,8 @@ import type { Studio } from '../services/studio.ts'
 
 /** Pencereye ve işletim sistemine bağlı işler; testte sahtesi verilir. */
 export interface Desktop {
+  confirmGit?: (folder: string, operation: string, branch: string) => boolean
+  confirmTrust?: (folder: string) => boolean
   pickFolder: (title: string, from?: string) => Promise<string | null>
   saveText: (name: string, content: string) => Promise<string | null>
   reveal: (file: string) => void
@@ -58,7 +62,6 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
   const { projects, files, conversations, engine, checkpoints, memory, agents, providers, indexer, processes, terminals, settings, obsidian, permissions, attachments, skills, mcp } = studio
   const root = (projectId: string) => projects.get(projectId).path
   const opened = (projectId: string | null) => (projectId ? projects.get(projectId) : null)
-  const pushes = new Set<string>()
 
   return {
     'app.info': h(s.none(), () => ({ ...desktop.info(), dir: studio.dir, corruptFile: studio.corruptFile, restoredAt: studio.restoredAt })),
@@ -96,10 +99,15 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
     'projects.update': h(s.object({
       id, name: s.optional(s.string(120, 1)), favorite: s.optional(s.boolean()),
       settings: s.optional(s.object({
-        excludes: s.optional(s.array(s.string(200, 1), 200)), obsidianPage: s.optional(s.nullable(s.string(200))), autonomy: s.optional(s.oneOf('inherit', 'controlled', 'ask')),
+        excludes: s.optional(s.array(s.string(200, 1), 200)), obsidianPage: s.optional(s.nullable(s.string(200))), autonomy: s.optional(s.oneOf('inherit', 'controlled', 'ask', 'trusted', 'readonly', 'custom')),
+        denied: s.optional(s.array(s.oneOf(...projectDenyActions), projectDenyActions.length)),
         verify: s.optional(s.array(s.object({ id, command: s.string(500, 1), approved: s.boolean(), auto: s.boolean() }), 20))
       }))
     }), ({ id, ...patch }) => {
+      if (patch.settings?.autonomy === 'trusted') {
+        const current = projects.get(id)
+        if (current.settings.autonomy !== 'trusted' && !desktop.confirmTrust?.(current.path)) return current
+      }
       const project = projects.update(id, patch)
       if (patch.settings?.excludes) void indexer.refresh(id)
       return project
@@ -148,9 +156,10 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
       conversations.removeMessage(i.id)
     }),
 
+    'tasks.counts': h(s.none(), () => engine.taskCounts()),
     'tasks.list': h(s.object({ projectId: s.nullable(id) }), i => engine.list(i.projectId)),
     'tasks.events': h(withId, i => engine.events(i.id)),
-    'tasks.preview': h(s.object({ projectId: id, ...message }), ({ projectId, ...input }) => engine.preview(projectId, { ...input, skip: [] })),
+    'tasks.preview': h(s.object({ projectId: id, conversationId: s.optional(s.nullable(id)), ...message }), ({ projectId, ...input }) => engine.preview(projectId, { ...input, skip: [] })),
     'tasks.send': h(s.object({ id, conversationId: id, ...message, excluded: s.array(rel, 200), skip: s.array(s.int(0, 50), 50), priority: s.int(-5, 5), dependsOn: s.array(id, 10) }), i => engine.send(i)),
     'tasks.cancel': h(withId, i => engine.cancel(i.id)),
     'tasks.pause': h(withId, i => engine.pause(i.id)),
@@ -163,15 +172,18 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
     'approvals.list': h(s.none(), () => permissions.pending()),
     'approvals.decide': h(s.object({ id, approved: s.boolean(), always: s.optional(s.boolean()) }), async i => {
       const approval = await engine.decide(i.id, i.approved, i.always)
-      if (approval.action === 'git.push' && i.approved) {
-        if (!pushes.delete(approval.id) && approval.taskId) processes.run({ projectId: approval.projectId, taskId: approval.taskId, command: approval.details[0]!, cwd: root(approval.projectId) })
-        else await Git.push(root(approval.projectId))
-      }
+      if (approval.action === 'git.push' && i.approved && !approval.taskId) await Git.push(root(approval.projectId))
     }),
 
     'checkpoints.list': h(s.object({ projectId: id, path: s.optional(rel), taskId: s.optional(id) }), ({ projectId, ...filter }) => checkpoints.list(projectId, filter)),
     'checkpoints.diff': h(s.object({ fileId: s.int(1) }), i => checkpoints.diff(i.fileId)),
     'checkpoints.apply': h(s.object({ id, paths: s.optional(s.array(rel, 2000)), force: s.boolean() }), async i => {
+      const checkpoint = checkpoints.get(i.id)
+      const project = projects.get(checkpoint.projectId)
+      if (checkpoint.taskId && checkpoint.files.some(f => (!i.paths || i.paths.includes(f.path)) &&
+        (f.status === 'pending' || f.status === 'conflict') && permissions.verdict(project, `file.${f.action}`) === 'deny')) {
+        throw new Error('Güncel proje izinleri bu dosya işlemini engelliyor.')
+      }
       const result = checkpoints.apply(i.id, i)
       await engine.checkpointSettled(i.id)
       return result
@@ -228,6 +240,8 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
     'mcp.logout': h(mcpServer, i => mcp.logout(opened(i.projectId), i.id)),
 
     'providers.list': h(s.none(), () => providers.list()),
+    'ollama.models': h(s.none(), () => localModels()),
+    'ollama.answer': h(s.object({ model: s.string(200, 1), prompt: s.string(16000, 1) }), i => localAnswer(i.model, i.prompt)),
     'providers.discover': h(s.none(), () => providers.discover()),
     'quota.list': h(s.none(), () => providers.quotas()),
     'quota.refresh': h(s.object({ provider: s.optional(provider) }), i => providers.refreshQuota(i.provider, 0)),
@@ -242,6 +256,17 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
     'commands.classify': h(s.object({ command: s.string(500) }), i => classifyCommand(i.command)),
 
     'git.status': h(inProject, i => Git.status(root(i.projectId))),
+    'git.branches': h(inProject, i => Git.branches(root(i.projectId))),
+    'git.update': h(s.object({ projectId: id, operation: s.oneOf('switch', 'create', 'pull'), branch: s.string(240, 1) }), async i => {
+      const project = projects.get(i.projectId)
+      if (project.archivedAt || project.missing || permissions.verdict(project, 'command.run') === 'deny') throw new Error('Bu projede Git işlemi engellendi.')
+      if (engine.activeTasks(i.projectId).length) throw new Error('Önce proje görevlerini tamamla.')
+      if (/[\x00-\x1f\x7f]/.test(i.branch)) throw new Error('Dal adı geçersiz.')
+      const operation = { switch: 'Dala geç', create: 'Dal oluştur ve geç', pull: 'Uzak değişiklikleri al (yalnız ileri sarma)' }[i.operation]
+      if (!desktop.confirmGit?.(project.path, operation, i.branch)) return false
+      await updateWorkingTree(project.path, i.operation, i.branch)
+      return true
+    }),
     'git.diff': h(s.object({ projectId: id, path: rel }), i => Git.diff(root(i.projectId), i.path)),
     'git.resolve': h(s.object({ projectId: id, path: rel }), i => Git.resolve(root(i.projectId), i.path)),
     'git.log': h(inProject, i => Git.log(root(i.projectId))),
@@ -252,7 +277,6 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
       const status = await Git.status(project.path)
       if (!status.target) throw new Error('Uzak depo tanımlı değil.')
       const approval = permissions.request({ projectId: project.id, action: 'git.push', risk: 'high', title: `${status.branch} dalı gönderilecek`, details: [`git push (${status.target}, ${status.upstream ? `${status.ahead} commit` : 'yeni dal'})`] })
-      pushes.add(approval.id)
       return approval
     }),
 

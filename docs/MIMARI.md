@@ -83,7 +83,7 @@ Trio limit hatasında önce kotayı okur, sonra öbür araca geçer. Başka ara�
 ## Düzenleyici ve Git
 
 - Düzenleyici Monaco'dur, yalnız dosya açılınca yüklenir. Kaydederken dosyanın satır sonu biçimi korunur; diskte değişen dosya sessizce ezilmez.
-- Git ekranı bilgisayardaki `git`'i çalıştırır. `.git` izlendiği için terminalde yapılan işlem de ekrana yansır. Yalnız işaretli dosyalar commit'e girer, gizli dosya işaretsiz gelir, push her seferinde sorulur. Yollar git'e `:(literal)` ile ve girdiden verilir: `[id]` gibi adlar kalıp sayılmaz, yüzlerce dosya komut satırına sığmama derdi olmadan tek commit'e girer. Uzaktaki değişikliği almak (pull) ve dal değiştirmek terminale bırakıldı.
+- Git ekranı bilgisayardaki `git`'i çalıştırır. `.git` izlendiği için terminalde yapılan işlem de ekrana yansır. Yalnız işaretli dosyalar commit'e girer, gizli dosya işaretsiz gelir, push her seferinde sorulur. Yollar git'e `:(literal)` ile ve girdiden verilir: `[id]` gibi adlar kalıp sayılmaz, yüzlerce dosya komut satırına sığmama derdi olmadan tek commit'e girer. Pull (yalnız ileri sarma), dal açma ve dal değiştirme yalnız temiz depoda, etkin görev yokken ve onayla çalışır; depodaki kancalar çalıştırılmaz.
 
 ## En zayıf halka: araçların çıktı biçimi
 
@@ -94,6 +94,8 @@ Trio limit hatasında önce kotayı okur, sonra öbür araca geçer. Başka ara�
 ## Kurulum
 
 NSIS, tek tıkla, yalnız o kullanıcıya. Veri (`%APPDATA%\Trio Studio`) kurulum klasörünün dışındadır; güncelleme ve kaldırma ona uğramaz. Kısayoldaki kimlik `main.ts` içindeki `setAppUserModelId` ile aynıdır, ayrılırsa Windows bildirimleri gelmez.
+
+Güncelleme `electron-updater` ile GitHub sürümünden gelir: açılışta iner, kapanışta kurulur. Her sürüme kurulum dosyasıyla birlikte aynı derlemenin `latest.yml` dosyası da eklenir; eksikse açılışta "Güncelleme alınamadı" bildirimi çıkar. Dosya imzasız olduğu için denetim yalnız `latest.yml` içindeki SHA-512 ve HTTPS'e dayanır.
 
 ## Teknoloji
 
@@ -106,5 +108,5 @@ NSIS, tek tıkla, yalnız o kullanıcıya. Veri (`%APPDATA%\Trio Studio`) kurulu
 ## Bilinçli olarak yapılmayanlar
 
 - Sağlayıcı limitlerini aşma, oturum anahtarı kopyalama, kullanıcıdan habersiz ücretli API'ye geçme.
-- Modelin ürettiği komutu kendiliğinden çalıştırma. Model yalnızca istek bırakır, kullanıcı onaylar.
+- Modelin ürettiği komutu kendiliğinden çalıştırma. Model yalnızca istek bırakır, kullanıcı onaylar. Tek istisna, kullanıcının uyarıyı onaylayıp "Komutlara tam izin" verdiği projedir; push orada da sorulur.
 - Çalışan bir çağrıyı "duraklatma". Araçlar desteklemiyor; duraklatma yalnız kuyrukta ve adım arasında var.

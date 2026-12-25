@@ -21,6 +21,7 @@ export function SettingsDialog({ page }: { page: SettingsPage }) {
         <header><h3>{def.label}</h3>{def.prefix && <Button small look="ghost" onClick={reset}>Varsayılana dön</Button>}</header>
         {def.intro && <p className="faint">{def.intro}</p>}
         {def.fields?.map(f => <FieldRow key={f.key} field={f} />)}
+        {page === 'accounts' && <AccountsPage />}
         {page === 'providers' && <ProvidersPage />}
         {page === 'agents' && <AgentsPage />}
         {page === 'teams' && <TeamsPage />}
@@ -46,6 +47,22 @@ function FieldRow({ field: f }: { field: Field }) {
 }
 
 const guides: Record<ProviderId, string> = { claude: 'https://code.claude.com/docs/en/setup', codex: 'https://developers.openai.com/codex/cli/', antigravity: 'https://antigravity.google/docs/cli/install' }
+function AccountsPage() {
+  const providers = app.use(s => s.providers)
+  return <>
+    <h4>Yapay zekâ hesapları</h4>
+    <p className="faint">Kullanacağın aracın resmi uygulamasında hesabına giriş yap. Trio, kurulu aracı kullanır. Kurulum durumu, hesaba giriş yaptığını göstermez.</p>
+    {providerIds.map(id => <div className="setting" key={id}>
+      <span>{providerNames[id]}<small>{providers.find(p => p.id === id)?.installed ? 'Kurulu' : 'Bulunamadı'}</small></span>
+      <button type="button" className="link" aria-label={providerNames[id] + ' kurulum rehberi'} onClick={() => attempt(() => call('app.external', { url: guides[id] }))}>Kurulum rehberi</button>
+    </div>)}
+    <Button onClick={() => show({ kind: 'settings', page: 'providers' })}>Araç ve model ayarları</Button>
+    <h4>Harici hizmetler</h4>
+    <p className="faint">Bağlamak istediğin MCP hizmetini onay isteyecek şekilde aç. Giriş gerekiyorsa “Tarayıcıda oturum aç” bağlantısını seç ve hizmetin sayfasında onayla.</p>
+    <McpPage accountsOnly />
+  </>
+}
+
 function ProvidersPage() {
   const providers = app.use(s => s.providers)
   const settings = app.use(s => s.settings)
@@ -97,13 +114,14 @@ function SkillsPage() {
 const mcpModes: { value: McpServer['mode']; label: string; hint?: string }[] = [
   { value: 'off', label: 'Kapalı' }, { value: 'ask', label: 'Her çağrıda sor' }, { value: 'read', label: 'Okuyanı sormadan çalıştır', hint: 'Sunucunun "yalnız okur" dediği araçlar' }
 ]
-function McpPage() {
+function McpPage({ accountsOnly = false }: { accountsOnly?: boolean }) {
   const projectId = app.use(s => s.projectId)
-  const [servers] = useQuery(() => call('mcp.list', { projectId }), [projectId], e => e.type === 'settings')
+  const [allServers] = useQuery(() => call('mcp.list', { projectId }), [projectId], e => e.type === 'settings')
+  const servers = accountsOnly ? allServers?.filter(m => /^https?:\/\//i.test(m.target)) : allServers
   // Açık olanlar sayfa açılınca üste gelir; seçim yaptıkça satırlar yer değiştirmez.
   const [first] = useState(app.use(s => s.settings['mcp.servers']))
   if (!servers) return <Loading />
-  return <>{servers.length ? [...servers].sort((a, b) => Number(b.id in first) - Number(a.id in first)).map(m => <McpRow key={m.id} server={m} />) : <p className="faint">Tanımlı sunucu bulunamadı. Araçlardan birine MCP sunucusu eklediğinde burada görünür.</p>}
+  return <>{servers.length ? [...servers].sort((a, b) => Number(b.id in first) - Number(a.id in first)).map(m => <McpRow key={m.id} server={m} />) : <p className="faint">{accountsOnly ? 'Araçlarından birine uzak MCP hizmeti eklediğinde burada görünür.' : 'Tanımlı sunucu bulunamadı. Araçlardan birine MCP sunucusu eklediğinde burada görünür.'}</p>}
     <Connectors /></>
 }
 /** Claude hesabına bağlı hizmetler. Listeyi Claude'a sormak birkaç saniye sürer; sayfanın kalanı onu beklemez. */
@@ -211,5 +229,5 @@ function AboutPage() {
   const [info] = useQuery(() => call('app.info'), [])
   const [stats] = useQuery(() => call('app.stats'), [])
   if (!info || !stats) return <Loading />
-  return <>{([['Sürüm', info.version + (info.packaged ? '' : ' (geliştirme)')], ['Electron', info.electron], ['Node', info.node], ['Bu hafta tamamlanan görev', stats.week], ['Toplam tamamlanan görev', stats.tasks]] as const).map(([k, v]) => <div key={k} className="setting"><span>{k}</span><b>{v}</b></div>)}</>
+  return <>{([['Sürüm', info.version + (info.packaged ? '' : ' (geliştirme)')], ['Lisans', 'MIT'], ['Electron', info.electron], ['Node', info.node], ['Bu hafta tamamlanan görev', stats.week], ['Toplam tamamlanan görev', stats.tasks]] as const).map(([k, v]) => <div key={k} className="setting"><span>{k}</span><b>{v}</b></div>)}</>
 }

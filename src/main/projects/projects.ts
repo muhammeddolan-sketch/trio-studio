@@ -87,7 +87,9 @@ export class Projects {
     const root = checkRoot(folder)
     const other = this.#db.get<Row>('SELECT * FROM projects WHERE path_key=? AND id<>?', root.toLowerCase(), id)
     if (other) throw new Error(`Bu klasör "${other.name}" projesine bağlı.`)
-    this.#db.update('projects', id, { path: root, path_key: root.toLowerCase() })
+    const { settings } = this.get(id)
+    if (settings.autonomy === 'trusted') settings.autonomy = 'inherit'
+    this.#db.update('projects', id, { path: root, path_key: root.toLowerCase(), settings: JSON.stringify(settings) })
     this.#changed()
     return this.get(id)
   }

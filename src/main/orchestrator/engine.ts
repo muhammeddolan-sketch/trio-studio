@@ -65,6 +65,12 @@ interface Options {
   /** Düzeltme turunun gidereceği sorun; tur yarıda kalırsa sürdürürken yeniden gerekir. */
   problem?: string
   verifyLater: boolean
+  commandRounds?: number
+  rejectedCommands?: string[]
+  commandStart?: number
+  commandCursor?: number
+  commandApproval?: string | null
+  completedCommands?: string[]
   /** Kota bekleyen görev bu andan önce kendiliğinden denenmez. */
   notBefore?: number
 }
@@ -104,6 +110,7 @@ class Waiting extends Error {
 export class Engine {
   readonly #d: EngineDeps
   readonly #running = new Map<string, Run>()
+  readonly #verifying = new Map<string, AbortController>()
   readonly #busy = new Map<ProviderId, number>()
   readonly #turns: (() => void)[] = []
   /** Bekleyen görev → aynı dosyalarda çalışan görev. */
@@ -130,6 +137,12 @@ export class Engine {
     const row = this.#d.db.get<any>('SELECT * FROM tasks WHERE id=?', id)
     if (!row) throw new Error('Görev bulunamadı.')
     return this.#task(row)
+  }
+  taskCounts() {
+    return this.#d.db.all<{ projectId: string; status: TaskStatus; total: number }>(
+      `SELECT project_id AS projectId, status, COUNT(*) AS total FROM tasks
+       WHERE status IN (${active.map(() => '?').join(',')}) GROUP BY project_id, status`, ...active
+    )
   }
   list(projectId: string | null, limit = 100) {
     return this.#d.db.all<any>(
@@ -164,14 +177,22 @@ export class Engine {
 
   // ── Gönderme ────────────────────────────────────────────────
 
-  #route(projectId: string, input: Pick<SendInput, 'text' | 'teamId' | 'agentId' | 'provider' | 'files' | 'skip'>) {
+  #route(projectId: string, input: Pick<SendInput, 'text' | 'teamId' | 'agentId' | 'provider' | 'files' | 'skip'> & { conversationId?: string | null }, before = Number.MAX_SAFE_INTEGER) {
     const agents = this.#d.agents.available(projectId)
     const skills = input.text.trim().startsWith('/') ? this.#d.skills.list(this.#d.projects.get(projectId).path, this.#d.providers.knownPlugins).map(s => s.name) : []
     const connectors = input.provider ? [] : Object.keys(this.#d.settings.get('mcp.connectors'))
-    const { parsed, route } = routeMessage(input.text, { agents, skills, connectors, teams: this.#d.agents.teams(), teamId: input.teamId, agentId: input.agentId, hasFiles: input.files.length > 0 })
+    const lastDeveloper = () => input.conversationId ? this.#d.db.get<{ agent_id: string }>(
+      `SELECT s.agent_id FROM tasks t JOIN messages m ON m.id=t.message_id
+       JOIN task_steps s ON s.task_id=t.id
+       WHERE t.project_id=? AND t.conversation_id=? AND m.seq<? AND s.kind='code'
+         AND json_extract(t.route, '$.write')=1
+       ORDER BY m.seq DESC, s.position DESC LIMIT 1`, projectId, input.conversationId, before
+    )?.agent_id : undefined
+    const { parsed, route } = routeMessage(input.text, { agents, skills, connectors, lastDeveloper, teams: this.#d.agents.teams(), teamId: input.teamId, agentId: input.agentId, hasFiles: input.files.length > 0 })
     const steps = route.steps.filter((_, i) => !input.skip.includes(i))
     if (!steps.length) throw new Error('En az bir uzman seçili olmalı.')
-    return { parsed, route: { ...route, steps, write: route.write && steps.some(s => writes(s, agents)) } }
+    const writable = this.#d.projects.get(projectId).settings.autonomy !== 'readonly'
+    return { parsed, route: { ...route, steps, write: writable && route.write && steps.some(s => writes(s, agents)) } }
   }
 
   #choose(agentId: string, route: Route, options: Pick<Options, 'provider' | 'model' | 'attachments'>, step: { provider?: ProviderId | null; model?: string | null }, exclude?: Set<ProviderId>) {
@@ -182,7 +203,7 @@ export class Engine {
     })
   }
 
-  preview(projectId: string, input: Omit<SendInput, 'id' | 'conversationId' | 'priority' | 'dependsOn' | 'excluded'>): RoutePreview {
+  preview(projectId: string, input: Omit<SendInput, 'id' | 'conversationId' | 'priority' | 'dependsOn' | 'excluded'> & { conversationId?: string | null }): RoutePreview {
     const { parsed, route } = this.#route(projectId, { ...input, skip: [] })
     return {
       route, command: parsed.command, skill: parsed.skill,
@@ -205,7 +226,7 @@ export class Engine {
     const project = this.#d.projects.get(conversation.projectId)
     if (project.archivedAt) throw new Error('Arşivdeki projede görev başlatılamaz.')
     if (project.missing) throw new Error('Proje klasörü bulunamadı. Klasörü yeniden bağla.')
-    const { parsed, route } = this.#route(project.id, input)
+    const { parsed, route } = this.#route(project.id, input, existing ? conversations.message(existing.messageId).seq : undefined)
     const text = parsed.text || (parsed.command === 'summary' ? 'Bu sohbeti kısa maddelerle özetle: kararlar, yapılanlar, açık kalanlar.' : '')
     if (!text && !input.attachments.length && !parsed.command) throw new Error('Bir istek yaz.')
     const id = newId()
@@ -448,7 +469,8 @@ export class Engine {
     return {
       images: images.map(i => i.full),
       text: buildPrompt({
-        agent: this.#d.agents.get(step.agentId), kind: step.kind, request: options.text, projectName: project.name, access, tools, rules,
+        agent: this.#d.agents.get(step.agentId), kind: step.kind, request: options.text, projectName: project.name, access, tools,
+        rules: access === 'write' && settings.get('tasks.docs') ? 'Davranış veya kurulum değişirse ilgili proje belgelerini de güncelle.\n' + (rules ?? '') : rules,
         memories: settings.get('memory.enabled') ? memory.relevant(project.id, options.text, access === 'none' ? 3 : settings.get('memory.items')) : [],
         notes: access === 'none' ? null : await this.#d.notes(project, options.text).catch(() => null), ...await this.#skills(run, cwd, tools && access !== 'none'), servers: mcp?.servers ?? [], connectors: mcp?.connectors.map(c => c.name) ?? [],
         called: mcp ? this.events(task.id).filter(e => e.type === 'tool' && e.data.action === 'mcp' && e.data.status === 'done').slice(-30).map(e => String(e.data.target)) : [],
@@ -544,7 +566,7 @@ export class Engine {
         this.#setStep(task.id, step.id, { status: 'running', provider, model: choice.model, started_at: Date.now(), text: '', error: null })
         // Kendi dosya aracı olmayan asistan kopyada açılmaz: agy, açıldığı klasördeki kancaları ve MCP sunucularını sormadan çalıştırıyor.
         const cwd = run.workspace && providers.hasFiles(provider) ? run.workspace.dir : this.#scratch(task.id, step.id)
-        mcp = await this.#d.mcp.open({
+        mcp = run.project.settings.autonomy === 'readonly' ? null : await this.#d.mcp.open({
           project: run.project, provider, taskId: task.id, signal: abort.signal, trusted: run.trusted, broken: run.broken, emit: live.emit,
           asked: approval => { this.#approval(approval); if (settings.get('notifications.approval')) this.#d.notify('Onay bekliyor', approval.title, task.projectId) }
         })
@@ -652,7 +674,8 @@ export class Engine {
 
   async #deliver(run: Run, failed: string | null = null) {
     const { checkpoints, permissions } = this.#d
-    const { task, project } = run
+    const { task } = run
+    const project = this.#d.projects.get(task.projectId)
     const known = (hash: string) => checkpoints.known(hash)
     const invalid: string[] = []
     const { changes, blocked } = await run.workspace!.changes(rel => {
@@ -689,7 +712,6 @@ export class Engine {
   #waitForUser(taskId: string) {
     const conflicts = this.#unresolved(taskId).filter(u => u.file.status === 'conflict').length
     const task = this.#set(taskId, { status: 'approval', note: conflicts ? `${conflicts} dosya görev sürerken dışarıda değişti. Hangi sürümün kalacağını seç.` : 'Onayını bekliyor' })
-    this.#d.conversations.edit(task.replyId, { content: this.#compose(task), status: 'done' })
     if (this.#d.settings.get('notifications.approval')) this.#d.notify('Onay bekliyor', task.title, task.projectId)
   }
   #approval(approval: Approval) { if (approval.taskId) this.#event(approval.taskId, 'approval', { id: approval.id, title: approval.title }) }
@@ -698,7 +720,7 @@ export class Engine {
   async #verify(run: Run, checkpoint: Checkpoint) {
     const { task, project } = run
     const commands = project.settings.verify.filter(v => v.approved && v.auto)
-    const wantsPackage = run.task.steps.some(s => parseRequests(s.text).requests.commands.some(c => classifyCommand(c.command).action.startsWith('package')))
+    const wantsPackage = this.#requestedCommands(task, run.options).some(c => classifyCommand(c.command).action.startsWith('package'))
     if (!commands.length || !checkpoint.files.some(f => f.status === 'applied')) return this.#complete(task.id)
     if (wantsPackage) { this.#setOptions(task.id, { verifyLater: true }); return this.#complete(task.id) }
     for (;;) {
@@ -732,21 +754,67 @@ export class Engine {
     const clean = (s: TaskStep) => parseVerdict(parseRequests(parseFileBlocks(s.text).text).text).text
     const done = task.steps.filter(s => s.text)
     if (done.length < 2) return done[0] ? clean(done[0]) : ''
-    const main = done.findLast(s => s.kind === 'code')
+    const main = done.findLast(s => s.kind === 'code') ?? done.findLast(s => s.kind === 'plan' && s.position >= task.route.steps.length)
     const shown = main ? done.filter(s => s === main || (s.stage > main.stage) || (s.kind === 'review' && s.position > (done.find(x => x.kind === 'code')?.position ?? 0))) : done
     return [...(main ? [main] : []), ...shown.filter(s => s !== main)].map((s, i) => (i === 0 && main ? clean(s) : `### ${s.agentName}\n\n${clean(s)}`)).join('\n\n')
   }
 
-  #complete(id: string, note: string | null = null) {
+  #requestedCommands(task: Task, options: Options) {
+    return task.steps.slice(options.commandStart ?? 0).flatMap(s => parseRequests(s.text).requests.commands)
+      .filter(c => !options.completedCommands?.includes(c.command) && !options.rejectedCommands?.includes(c.command))
+  }
+
+  #continueAfterCommand(task: Task, problem: string) {
+    const options = this.#options(task.id)
+    const coder = task.steps.findLast(s => task.route.write ? ['code', 'test', 'doc'].includes(s.kind) : s.kind === 'plan')
+    const rounds = options.commandRounds ?? 0
+    if (!coder || rounds >= this.#d.settings.get('tasks.commandRounds')) return false
+    const last = task.steps.at(-1)!
+    this.#d.db.tx(() => {
+      this.#setOptions(task.id, { commandRounds: rounds + 1, commandStart: task.steps.length, commandCursor: 0, problem, kept: false, verifyLater: false })
+      this.#addStep(task.id, last.position + 1, last.stage + 1, task.route.write ? 'code' : 'plan', coder.agentId)
+      this.#set(task.id, { status: 'queued', note: 'Komut sonucu değerlendirilecek' })
+    })
+    this.#schedule()
+    return true
+  }
+
+  #complete(id: string, note: string | null = null, result?: string, stopCommands = false) {
     const { conversations, memory, permissions, settings, checkpoints } = this.#d
     const task = this.get(id)
-    if (task.status === 'succeeded') return
+    if (task.status === 'succeeded' || task.status === 'cancelled') return
     const all = task.steps.map(s => parseRequests(s.text).requests)
     const project = this.#d.projects.get(task.projectId)
-    for (const { command, reason } of all.flatMap(r => r.commands)) {
+    const options = this.#options(id)
+    const commands = this.#requestedCommands(task, options)
+    const cursor = options.commandCursor ?? 0
+    const follow = (task.route.write || task.steps.some(s => s.kind === 'plan')) && settings.get('tasks.commandRounds') > 0
+    if (result && cursor >= commands.length && this.#continueAfterCommand(task, result)) return
+    for (const [index, { command, reason }] of commands.entries()) {
+      if (stopCommands || index < cursor) continue
       const { action, risk } = classifyCommand(command)
-      if (permissions.verdict(project, action) === 'deny') this.#event(id, 'warning', { text: `Yetki ayarı izin vermiyor: ${command}` })
-      else this.#approval(permissions.request({ projectId: project.id, taskId: id, action, risk, title: reason || 'Komut çalıştırma isteği', details: [command] }))
+      const verdict = permissions.verdict(project, action)
+      if (verdict === 'deny') {
+        this.#event(id, 'warning', { text: `Yetki ayarı izin vermiyor: ${command}` })
+        if (follow) {
+          note = 'Yetki ayarı komutu engelledi.'
+          break
+        }
+        continue
+      }
+      const approval = permissions.request({ projectId: project.id, taskId: id, action, risk, title: reason || 'Komut çalıştırma isteği', details: [command] })
+      if (follow) {
+        this.#setOptions(id, { commandCursor: index + 1, commandApproval: approval.id })
+        if (verdict === 'allow') void this.decide(approval.id, true).catch(error => this.#fail(id, String(error)))
+        else {
+          this.#approval(approval)
+          this.#waitForUser(id)
+        }
+        return
+      }
+      if (verdict === 'allow') {
+        void this.decide(approval.id, true).catch(error => this.#event(id, 'warning', { text: String(error) }))
+      } else this.#approval(approval)
     }
     const mode = settings.get('memory.suggestions')
     if (settings.get('memory.enabled') && mode !== 'off') {
@@ -788,6 +856,7 @@ export class Engine {
     const task = this.get(id)
     const run = this.#running.get(id)
     if (run) { run.abort.abort(); return }
+    this.#verifying.get(id)?.abort()
     if (!active.includes(task.status)) return
     for (const { checkpoint } of this.#unresolved(id)) this.#d.checkpoints.reject(checkpoint.id)
     for (const a of this.#d.permissions.pending({ taskId: id })) this.#d.permissions.settle(a.id, 'expired')
@@ -828,17 +897,19 @@ export class Engine {
       this.#d.db.run('DELETE FROM task_steps WHERE task_id=? AND position>=?', id, task.route.steps.length)
       for (const s of again) this.#d.db.update('task_steps', s.id, { status: 'waiting', text: '', error: null, started_at: null, finished_at: null, usage: null })
     })
-    this.#setOptions(id, { kept: false, rounds: 0 })
+    this.#setOptions(id, { kept: false, rounds: 0, commandRounds: 0, commandCursor: 0, commandStart: 0, commandApproval: null, completedCommands: [], rejectedCommands: [], verifyLater: false })
     this.#d.conversations.edit(task.replyId, { status: 'streaming', content: '' })
     this.#set(id, { status: 'queued', attempt: task.attempt + 1, error: null, note: null, started_at: null, finished_at: null })
     this.#schedule()
   }
 
   update(id: string, patch: { priority?: number; before?: string | null }) {
+    if (this.get(id).status !== 'queued') throw new Error('Görev artık sırada değil.')
     const row: Record<string, number> = {}
     if (patch.priority !== undefined) row.priority = patch.priority
     if (patch.before !== undefined) {
       const target = patch.before ? this.get(patch.before) : null
+      if (target && (target.status !== 'queued' || target.id === id)) throw new Error('Geçersiz sıra hedefi.')
       const queue = this.#d.db.all<{ id: string; position: number }>("SELECT id,position FROM tasks WHERE status='queued' AND id<>? ORDER BY priority DESC, position", id)
       const at = target ? queue.findIndex(q => q.id === target.id) : -1
       row.position = !target || at < 0 ? (queue.at(-1)?.position ?? 0) + 1 : at === 0 ? target.position - 1 : (queue[at - 1]!.position + target.position) / 2
@@ -851,7 +922,7 @@ export class Engine {
   /** Dosya kararı verildikçe çağrılır; bekleyen kalmayınca görev tamamlanır. */
   async checkpointSettled(checkpointId: string) {
     const { taskId } = this.#d.checkpoints.get(checkpointId)
-    if (!taskId || this.get(taskId).status !== 'approval') return
+    if (!taskId || this.get(taskId).status !== 'approval' || this.#options(taskId).commandApproval) return
     for (const a of this.#d.permissions.pending({ taskId })) {
       const open = this.#unresolved(taskId).map(u => u.file.path)
       if (a.action.startsWith('file.') && !a.details.some(p => open.includes(p))) this.#d.permissions.settle(a.id, 'expired')
@@ -862,13 +933,39 @@ export class Engine {
     const commands = project.settings.verify.filter(v => v.approved && v.auto).map(v => v.command)
     const applied = this.#d.checkpoints.list(project.id, { taskId }).some(c => c.files.some(f => f.status === 'applied'))
     this.#set(taskId, { status: 'running', note: null })
-    const failed = applied && commands.length ? await this.#runVerify(taskId, project, commands) : null
-    this.#complete(taskId, failed ? `Doğrulama başarısız: ${failed.command}` : null)
-    this.#d.workspaces.release(taskId)
+    const controller = new AbortController()
+    this.#verifying.set(taskId, controller)
+    try {
+      const defer = applied && commands.length > 0 && this.#requestedCommands(task, this.#options(taskId)).some(c => classifyCommand(c.command).action.startsWith('package'))
+      if (defer) this.#setOptions(taskId, { verifyLater: true })
+      const failed = applied && commands.length && !defer ? await this.#runVerify(taskId, project, commands, controller.signal) : null
+      if (controller.signal.aborted) return
+      if (failed && task.route.write && this.#options(taskId).rounds < this.#d.settings.get('tasks.fixRounds')) {
+        const coder = task.steps.findLast(s => ['code', 'test', 'doc'].includes(s.kind))
+        const last = task.steps.at(-1)!
+        if (coder) {
+          this.#setOptions(taskId, { kept: false, rounds: this.#options(taskId).rounds + 1, problem: `Doğrulama başarısız: ${failed.command}\n${failed.output.slice(-6000)}` })
+          this.#addStep(taskId, last.position + 1, last.stage + 1, 'code', coder.agentId)
+          this.#set(taskId, { status: 'queued', note: 'Doğrulama hatası düzeltilecek' })
+          return
+        }
+      }
+      this.#complete(taskId, failed ? `Doğrulama başarısız: ${failed.command}` : null)
+    } catch (error) {
+      if (!controller.signal.aborted) this.#fail(taskId, (error as Error).message)
+    } finally {
+      if (this.#verifying.get(taskId) === controller) this.#verifying.delete(taskId)
+      if (!controller.signal.aborted) this.#d.workspaces.release(taskId)
+      this.#schedule()
+    }
   }
 
   async decide(approvalId: string, approved: boolean, always = false) {
     const { permissions, checkpoints, projects, processes } = this.#d
+    const pending = permissions.get(approvalId)
+    if (approved && pending.taskId && permissions.verdict(projects.get(pending.projectId), pending.action) === 'deny') {
+      throw new Error('Güncel proje izinleri bu işlemi engelliyor.')
+    }
     const approval = permissions.settle(approvalId, approved ? 'approved' : 'rejected', always)
     const project = projects.get(approval.projectId)
     if (approval.action.startsWith('file.') && approval.taskId) {
@@ -878,34 +975,87 @@ export class Engine {
         else checkpoints.reject(checkpoint.id, approval.details)
         await this.checkpointSettled(checkpoint.id)
       }
-    } else if (['command.run', 'package.install', 'package.remove'].includes(approval.action)) {
+    } else if (['command.run', 'package.install', 'package.remove'].includes(approval.action) || (approval.taskId && approval.action === 'git.push')) {
       const command = approval.details[0]!
       const { taskId } = approval
+      const follow = taskId && this.#options(taskId).commandApproval === approval.id
+      if (follow && taskId) this.#setOptions(taskId, { commandApproval: null })
       if (taskId) this.#event(taskId, 'command', { command, status: approved ? 'started' : 'rejected' })
+      if (follow && taskId && !approved) {
+        const options = this.#options(taskId)
+        const task = this.get(taskId)
+        const completed = this.#requestedCommands(task, options).slice(0, (options.commandCursor ?? 1) - 1)
+        const rejectedCommands = [...(options.rejectedCommands ?? []), command]
+        this.#setOptions(taskId, {
+          rejectedCommands,
+          completedCommands: [...(options.completedCommands ?? []), ...completed.map(c => c.command)]
+        })
+        const problem = `Kullanıcı şu komutları reddetti. Tekrar isteme, eşdeğerlerini çalıştırma. İzin verilen işlerle devam et ve eksikleri bildir.\n${rejectedCommands.join('\n')}`
+        if (!this.#continueAfterCommand(task, problem)) this.#complete(taskId, 'Komut reddedildi.', undefined, true)
+      }
       if (!approved) return approval
-      const { info, done } = processes.run({ projectId: project.id, taskId, command, cwd: project.path })
+      const { info, done } = processes.run({ projectId: project.id, taskId, command, cwd: project.path, timeoutMs: follow ? 600000 : undefined })
+      const controller = new AbortController()
+      if (taskId && follow) {
+        this.#set(taskId, { status: 'running', note: 'Komut çalışıyor' })
+        this.#verifying.set(taskId, controller)
+        controller.signal.addEventListener('abort', () => processes.stop(info.id), { once: true })
+      }
       void done.then(async result => {
-        if (!taskId) return
+        if (!taskId || controller.signal.aborted) return
         this.#event(taskId, 'command', { command, status: result.exitCode === 0 ? 'done' : 'failed', exitCode: result.exitCode, processId: info.id })
+        if (follow) {
+          let failure = result.exitCode === 0 ? null : result
+          const options = this.#options(taskId)
+          const task = this.get(taskId)
+          const requested = this.#requestedCommands(task, options)
+          const total = requested.length
+          if (!failure && options.verifyLater && options.commandCursor === total) {
+            const verify = projects.get(project.id).settings.verify.filter(v => v.approved && v.auto)
+            failure = await this.#runVerify(taskId, project, verify.map(v => v.command), controller.signal)
+          }
+          if (controller.signal.aborted) return
+          this.#verifying.delete(taskId)
+          const completed = requested.slice(0, (options.commandCursor ?? 0) - (result.exitCode === 0 ? 0 : 1))
+          const successful = [...(options.completedCommands ?? []), ...completed.map(c => c.command)]
+          if (failure || options.commandCursor === total) this.#setOptions(taskId, { completedCommands: successful })
+          if (failure) {
+            const message = `Komut başarısız oldu (çıkış kodu ${failure.exitCode}). Hatayı incele ve kalan işi tamamla.\n${failure.output.slice(-6000)}`
+            if (!this.#continueAfterCommand(task, message)) this.#fail(taskId, 'Komut başarısız oldu. Çıktıyı işlemler panelinde inceleyebilirsin.')
+          } else this.#complete(taskId, null, `Önceki değişiklikleri kontrol et ve kalan işi tamamla. Şu komutlar başarıyla çalıştı, tekrar isteme:\n${successful.join('\n')}`)
+          return
+        }
         const waiting = permissions.pending({ taskId }).length
         if (result.exitCode === 0 && !waiting && this.#options(taskId).verifyLater) {
           this.#setOptions(taskId, { verifyLater: false })
           const failed = await this.#runVerify(taskId, project, project.settings.verify.filter(v => v.approved && v.auto).map(v => v.command))
           if (failed) this.#set(taskId, { note: `Doğrulama başarısız: ${failed.command}` })
         }
-      }).catch(error => this.#d.bus.emit({ type: 'toast', kind: 'error', text: (error as Error).message }))
+      }).catch(error => {
+        if (follow && taskId && !controller.signal.aborted) this.#fail(taskId, String(error))
+        else if (!controller.signal.aborted) this.#d.bus.emit({ type: 'toast', kind: 'error', text: (error as Error).message })
+      }).finally(() => {
+        if (taskId && this.#verifying.get(taskId) === controller) this.#verifying.delete(taskId)
+        if (follow) this.#schedule()
+      })
     }
     return approval
   }
 
   activeTasks(projectId?: string) { return this.list(projectId ?? null, 500).filter(t => active.includes(t.status)) }
-  runningCount() { return this.#running.size }
+  runningCount() { return this.#running.size + this.#verifying.size }
 
   async stop() {
     this.#stopping = true
     clearInterval(this.#timer)
     for (const run of this.#running.values()) run.abort.abort()
+    for (const [id, controller] of this.#verifying) {
+      if (!controller.signal.aborted) {
+        controller.abort()
+        this.#toRecovery(id)
+      }
+    }
     const until = Date.now() + 5000
-    while (this.#running.size && Date.now() < until) await new Promise(r => setTimeout(r, 30))
+    while (this.runningCount() && Date.now() < until) await new Promise(r => setTimeout(r, 30))
   }
 }

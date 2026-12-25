@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
-import { after, before, test } from 'node:test'
+import { after, beforeEach, test } from 'node:test'
 import { openApp, openProject, resize, until, type TestApp } from './app.ts'
 
 let t: TestApp
@@ -18,12 +18,18 @@ const site = http.createServer((q, r) => {
 }).listen(0)
 const { port } = site.address() as AddressInfo
 
-before(async () => {
+beforeEach(async context => {
+  if (!('after' in context)) throw new Error('Önizleme için test bağlamı gerekli.')
+  seen.length = 0
   t = await openApp({ 'paket.html': '<link rel="stylesheet" href="/stil.css"><h1>Düz ş site</h1>', 'stil.css': 'h1 { color: rgb(1, 2, 3) }' })
-  await openProject(t)
+  const current = t
+  context.after(() => current.close())
+  current.page.on('crash', () => context.diagnostic('Electron ana sayfa işlemi çöktü.'))
   await resize(t, 1280, 800)
+  await openProject(t)
+  await t.page.evaluate(() => document.fonts.ready.then(() => undefined))
 })
-after(async () => { await t.close(); site.close() })
+after(() => { site.close() })
 
 const pane = () => t.page.getByRole('region', { name: 'Önizleme' })
 const button = (name: string | RegExp) => pane().getByRole('button', { name, exact: typeof name === 'string' })
@@ -31,12 +37,22 @@ const address = () => t.page.getByRole('textbox', { name: 'Adres' })
 /** Önizlenen sayfanın içinde çalışır. */
 const guest = <T = string>(js: string) => t.app.evaluate(({ webContents }, js) => webContents.getAllWebContents().find(w => w.getType() === 'webview')!.executeJavaScript(js, true), js) as Promise<T>
 const title = (text: string) => until(async () => await guest('document.querySelector("h1")?.textContent').catch(() => '') === text)
-const go = async (text: string) => { await address().fill(text); await address().press('Enter') }
+const go = async (text: string) => {
+  if (!await pane().isVisible()) {
+    await t.page.getByRole('button', { name: 'Önizleme', exact: true }).first().click()
+  }
+  await address().fill(text)
+  await address().press('Enter')
+}
 
 test('düz site sunucusuz açılır, dosya değişince yenilenir, gizli dosya verilmez', async () => {
   const { page } = t
   await page.getByRole('button', { name: 'paket.html', exact: true }).click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Önizlemede aç' }).click()
+  const item = page.getByRole('menuitem', { name: 'Önizlemede aç' })
+  await item.evaluate(async el => {
+    await Promise.all(el.closest('.popover')?.getAnimations().map(a => a.finished) ?? [])
+  })
+  await item.click()
   await title('Düz ş site')
   assert.equal(await address().inputValue(), 'paket.html')
   assert.equal(await guest('getComputedStyle(document.querySelector("h1")).color'), 'rgb(1, 2, 3)')
@@ -72,6 +88,8 @@ test('yerel site oturum çereziyle gezilir, bağlantılar ve geri çalışır', 
 test('dış adres açılmaz: bağlantı, yönlenme, betik ve adres kutusu', async () => {
   const { page, app } = t
   const here = `localhost:${port}/dogrudan`
+  await go(here)
+  await title('Sayfa /dogrudan')
   const notice = pane().getByText('Dış adres önizlemede açılmaz: example.com')
   for (const js of ['document.querySelector("#dis").click()', 'document.querySelector("#yon").click()', 'location.href = "https://example.com/b"', 'window.open("https://example.com/c")', 'location.href = "file:///C:/Windows/win.ini"']) {
     await guest(js)
@@ -89,6 +107,8 @@ test('dış adres açılmaz: bağlantı, yönlenme, betik ve adres kutusu', asyn
 })
 
 test('ekran boyutları sayfanın gerçek genişliğidir, ölçekli sayfada tıklama yerini bulur', async () => {
+  await go(String(port))
+  await title('Sayfa /')
   const { page } = t
   for (const [name, size] of [['Mobil', [390, 844]], ['Tablet', [820, 1180]], ['Özel boyut', [1024, 768]], ['Masaüstü', [1440]]] as const) {
     await button(/^Ekran boyutu/).click()
@@ -127,6 +147,8 @@ test('konsol hataları toplanır ve asistana sorulur', async () => {
 })
 
 test('odak sayfadayken kısayollar çalışır, sayfaya tıklayınca menü kapanır, bölme sayfanın üstünden sürüklenir', async () => {
+  await go(`localhost:${port}/hata`)
+  await title('Sayfa /hata')
   const { page, app } = t
   const press = (keyCode: string, ...modifiers: 'control'[]) => app.evaluate(({ webContents }, input) => { const w = webContents.getAllWebContents().find(w => w.getType() === 'webview')!; w.focus(); w.sendInputEvent({ type: 'keyDown', ...input }); w.sendInputEvent({ type: 'keyUp', ...input }) }, { keyCode, modifiers })
   await press('j', 'control')

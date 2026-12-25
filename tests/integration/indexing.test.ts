@@ -139,6 +139,12 @@ test('çalışma kopyası: tazelenince önceki düzenlemenin dayandığı sürü
   assert.equal(String(await ws.read('b.txt')), 'b2', 'dokunulmayan dosya yenilenir')
 })
 
+test('yerel Git dışlamaları ve .gitignore önceliği', async () => {
+  const dir = tempDir()
+  writeFiles(dir, { '.git/info/exclude': '/Surumler/\n*.log', '.gitignore': '!keep.log', 'Surumler/x.ts': '', 'keep.log': '', 'skip.log': '' })
+  assert.deepEqual((await walk(dir)).entries.map(e => e.path), ['.gitignore', 'keep.log'])
+})
+
 test('iç içe .gitignore ve istisna kuralı', async () => {
   const dir = tempDir()
   writeFiles(dir, { '.gitignore': '*.log\n/cikti/\n', 'a.log': '', 'cikti/x.js': '', 'alt/.gitignore': '!onemli.log\nyerel.js', 'alt/onemli.log': '', 'alt/yerel.js': '', 'alt/kod.js': '' })

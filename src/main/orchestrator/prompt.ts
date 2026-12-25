@@ -65,7 +65,7 @@ dosyada bir kez geçen, birebir aynı satırlar
 yerine gelecek satırlar
 @@trio son
 Yeni dosya için "@@trio dosya yol" ile tam içeriği yaz ve "@@trio son" ile bitir. Silmek için tek satır: "@@trio sil yol".` : ''}`
-  const requests = write || p.kind === 'plan' ? `Paket kurmak, test, derleme veya projeyi etkileyen başka bir komut gerekiyorsa kendin çalıştırma; yanıtın sonuna Windows cmd biçiminde ekle, kullanıcı onaylar:
+  const requests = write || p.kind === 'plan' ? `Paket kurmak, test, derleme veya projeyi etkileyen başka bir komut gerekiyorsa kendin çalıştırma. Uygulama görev içinde onay sorar. Bu aşamada sonuç özeti veya onay sorusu yazma. Komutu Windows cmd biçiminde şu blokla iste:
 \`\`\`trio-istek
 {"komut":"npm install ornek","neden":"kısa gerekçe"}
 \`\`\`

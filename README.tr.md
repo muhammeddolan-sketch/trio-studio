@@ -10,12 +10,12 @@ Claude Code, OpenAI Codex ve Google Antigravity'yi tek sohbette toplayan Windows
 
 - **Her istek için tek araç seçer.** Seçimi yerel kurallarla yapar, kota harcamaz. Kendin seçmek için `@Claude`, `@Codex` veya `@Antigravity`, ekip çalıştırmak için `@ekip` yaz.
 - **Araçları proje klasörüne sokmaz.** Araçlar, `.env` ve benzeri gizli dosyaların bulunmadığı bir kopyada çalışır. Trio farkı alır, izin ayarlarına bakar ve değişikliği yazar. Bütün görevi, tek dosyayı veya dosyanın bir parçasını geri alabilirsin.
-- **Projende komut çalıştırmadan önce sorar.** Araç yalnızca komut isteyebilir. Test gibi denetimler, ancak önceden onayladıysan kendiliğinden çalışır.
+- **Projende komut çalıştırmadan önce sorar.** Araç yalnızca komut isteyebilir. Yanıtından sonra görev, komutun sonucuyla devam eder. Test gibi denetimler, ancak önceden onayladıysan kendiliğinden çalışır. Güvendiğin projede bu soruyu kaldırabilir, istediğin projeyi salt okunur yapabilirsin.
 - **Skill'lerini ve MCP sunucularını üç araçta da kullanır.** Claude Code, Codex ve Antigravity'de kurulu olanları listeler; Claude Code ve Antigravity eklentilerinden gelenler de içindedir. Skill'i `/ad` ile seçersin veya açtıkların arasından Claude ve Codex seçer. Trio her MCP çağrısından önce sorar.
 - **Claude hesabına bağlı hizmetleri kullanır:** Gmail, Google Drive, Slack gibi. Bunları yalnızca Claude çağırabilir; adını yazdığın istek bu yüzden Claude'a gider.
 - **Limitlerinden ne kaldığını gösterir.** Limit azalınca daha ucuz modele veya başka araca geçer ve bunu söyler. Eşikleri sen belirlersin. Limit dolar ve işi alacak başka araç kalmazsa görev, limit yenilenene kadar bekler.
 - **Görevleri aynı anda yürütür.** Ayrıca her proje için hafıza tutar ve istekle ilgili dosyaları bulur.
-- **Sohbetin çevresindeki işleri de kapsar.** Kod düzenleyici, terminal, Git (inceleme, commit, push) ve yerel sitenin masaüstü, tablet ve telefon boyutunda önizlemesi vardır. Seçtiğin kodu, bir konsol hatasını veya sayfanın görüntüsünü araca gönderebilirsin.
+- **Sohbetin çevresindeki işleri de kapsar.** Kod düzenleyici, terminal, Git (inceleme, commit, push, pull, dallar) ve yerel sitenin masaüstü, tablet ve telefon boyutunda önizlemesi vardır. Seçtiğin kodu, bir konsol hatasını veya sayfanın görüntüsünü araca gönderebilirsin.
 - **Karar ve ölçümleri Obsidian kasasına yazabilir.** Yazarın kendi kasasının düzenine uyar; kasanda `AGENTS.md`, `Bilgi/Kayıt.md` ve `Projeler` klasörü bulunmalıdır.
 
 ![Değişikliği satır satır inceleme](docs/fark.png)
@@ -32,7 +32,7 @@ Claude Code, OpenAI Codex ve Google Antigravity'yi tek sohbette toplayan Windows
 
 **Kurulum dosyasında kod imzası yok.** Bu yüzden Windows "Windows kişisel bilgisayarınızı korudu" diye uyarabilir. Sürdürmek için **Ek bilgi → Yine de çalıştır**'ı seç. Her sürümün sayfasında dosyanın SHA-256 değeri yazar. İstersen kurulum dosyasını aşağıdaki gibi kendin de derleyebilirsin.
 
-Güncellemek için yeni kurulum dosyasını eskisinin üstüne çalıştır. Sohbetler, ayarlar ve yedekler `%APPDATA%\Trio Studio` klasöründedir. Güncelleme de kaldırma da bu klasöre dokunmaz; verinin silinmesini istersen klasörü kendin sil.
+0.7.2'den başlayarak kurulu uygulama açılışta GitHub'da yeni sürüm arar, indirir ve sen kapatınca kurar. Bunu Ayarlar → Genel → Otomatik güncelle'den kapatabilirsin. Daha eski sürümden geçmek için yeni kurulum dosyasını eskisinin üstüne çalıştır. Sohbetler, ayarlar ve yedekler `%APPDATA%\Trio Studio` klasöründedir. Güncelleme de kaldırma da bu klasöre dokunmaz; verinin silinmesini istersen klasörü kendin sil.
 
 ## Kaynaktan çalıştır
 
@@ -48,7 +48,7 @@ npm start
 
 `npm run setup` kurulum dosyasını `release` içinde üretir. `npm run package` yalnızca uygulamayı `release/win-unpacked` içine çıkarır.
 
-`npm install` şu an güvenlik uyarıları gösterir. Hepsi `electron-builder` paketinden gelir; o yalnızca paketlemede kullanılır, uygulamanın içine girmez. Düzeltmeleri, hâlâ alfa aşamasındaki 27. sürümünde.
+`npm install` şu an güvenlik uyarıları gösterir. Neredeyse hepsi `electron-builder` paketinden gelir; o yalnızca paketlemede kullanılır, uygulamanın içine girmez. Düzeltmeleri, hâlâ alfa aşamasındaki 27. sürümünde. Biri uygulamanın içinde: güncelleyicinin kullandığı `semver`. Uyarı sürüm aralığı çözümlemeyle ilgili; güncelleyici yalnız tek sürüm numaralarını çözüp karşılaştırır.
 
 Trio araçları kendi kurulum klasörlerinde, `PATH` içinde ve npm'in genel klasöründe arar. Biri "bulunamadı" görünüyorsa Ayarlar → Sağlayıcılar ve modeller → Program yolu alanına `.exe` dosyasının veya npm'in `.cmd` dosyasının yolunu yaz.
 
@@ -62,11 +62,11 @@ Trio araçları kendi kurulum klasörlerinde, `PATH` içinde ve npm'in genel kla
 
 ## Durum
 
-Sürüm 0.7.1, kişisel bir proje. Otomatik testler gerçek uygulamayı kullanır, ama araç yanıtları benzetilmiştir. Daha küçük bir test grubu gerçek araçları benzetilmiş modelle çalıştırır. Skill'leri, MCP çağrılarını, limitin dolmasını ve projedeki kanca ve sunucuların kendiliğinden çalışmadığını sınar.
+Sürüm 0.7.2, kişisel bir proje. Otomatik testler gerçek uygulamayı kullanır, ama araç yanıtları benzetilmiştir. Daha küçük bir test grubu gerçek araçları benzetilmiş modelle çalıştırır. Skill'leri, MCP çağrılarını, limitin dolmasını ve projedeki kanca ve sunucuların kendiliğinden çalışmadığını sınar.
 
 Gerçek modellerle şunlar birer kez denendi: her araçla küçük bir değişiklik, üç aracın birlikte çalıştığı beş adımlı ekip görevi, Codex'in iki dakikadan kısa sürede sıfırdan yazdığı küçük bir uygulama, Claude'a ve Codex'e görsel sorma. Daha uzun görevler ve Gmail gibi bir hesap hizmetinin çağrılması denenmedi.
 
-Henüz olmayanlar: kod imzası, kendiliğinden güncelleme. macOS ve Linux'ta denenmedi.
+Henüz olmayan: kod imzası. macOS ve Linux'ta denenmedi.
 
 ## Değiştir
 

@@ -19,17 +19,25 @@ export class Permissions {
 
   verdict(project: Project, action: ActionKind): Verdict {
     const autonomy = project.settings.autonomy === 'inherit' ? this.#settings.get('permissions.autonomy') : project.settings.autonomy
+    if (autonomy === 'readonly' || (autonomy === 'custom' && project.settings.denied?.some(kind => kind === action))) return 'deny'
     switch (action) {
+      case 'command.run':
+      case 'package.install':
+      case 'package.remove': {
+        const policy = this.#settings.get(`permissions.${action}`)
+        return autonomy === 'trusted' && policy !== 'deny' ? 'allow' : policy
+      }
       case 'file.create':
-      case 'file.modify': return autonomy === 'ask' ? 'ask' : 'allow'
+      case 'file.modify': return autonomy === 'ask' || autonomy === 'custom' ? 'ask' : 'allow'
       case 'file.delete': {
         const verdict = this.#settings.get('permissions.file.delete')
-        return verdict === 'allow' && autonomy === 'ask' ? 'ask' : verdict
+        return verdict === 'allow' && (autonomy === 'ask' || autonomy === 'custom') ? 'ask' : verdict
       }
       case 'obsidian.write': return this.#settings.get('obsidian.autoWrite') ? 'allow' : 'ask'
       case 'git.commit':
       case 'mcp.call': return 'ask'
-      default: return this.#settings.get(`permissions.${action}`)
+      case 'git.push': return this.#settings.get('permissions.git.push')
+      default: return 'deny'
     }
   }
 

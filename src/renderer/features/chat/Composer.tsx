@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { providerIds, providerNames } from '../../../shared/constants/settings.ts'
 import type { ProviderId, RoutePreview, SelectedFile } from '../../../shared/types/domain.ts'
 import { Brand, FileIcon, Icon, ProviderMark, type IconName } from '../../components/icons.tsx'
-import { attempt, Button, IconButton, Select, toast, type Option } from '../../components/ui.tsx'
+import { attempt, Button, Dialog, IconButton, Select, Textarea, toast, type Option } from '../../components/ui.tsx'
 import { useDebounced, useQuery } from '../../hooks/use.ts'
 import type { Mode } from '../../layouts/Shell.tsx'
 import { call } from '../../lib/api.ts'
@@ -18,7 +18,30 @@ const slash: [name: string, hint: string][] = [
 ]
 interface Suggestion { insert: string; label: string; hint: string; provider?: ProviderId; icon?: IconName }
 
+function LocalAssistant({ close }: { close: () => void }) {
+  const [models] = useQuery(() => attempt(() => call('ollama.models')).then(list => list ?? []), [])
+  const [selected, select] = useState('')
+  const [prompt, setPrompt] = useState('')
+  const [answer, setAnswer] = useState('')
+  const [busy, setBusy] = useState(false)
+  const model = selected || models?.[0] || ''
+  const ask = async () => {
+    setBusy(true)
+    setAnswer(await attempt(() => call('ollama.answer', { model, prompt })) ?? '')
+    setBusy(false)
+  }
+  return <Dialog title="Ollama ile yerel soru" onClose={close}>
+    <small>Yalnızca buraya yazdığın metin yerel Ollama sunucusuna gider. Proje dosyaları eklenmez.</small>
+    {!models ? <p>Modeller aranıyor…</p> : !models.length ? <p>Yüklü yerel model bulunamadı.</p> :
+      <Select label="Yerel model" value={model} options={models.map(name => ({ value: name, label: name }))} onChange={select} />}
+    <Textarea aria-label="Yerel soru" rows={4} value={prompt} maxLength={16000} disabled={busy} onChange={e => setPrompt(e.target.value)} />
+    <Button busy={busy} disabled={!model || !prompt.trim()} onClick={ask}>Ollama’ya sor</Button>
+    {answer && <Textarea aria-label="Yerel yanıt" rows={10} value={answer} readOnly />}
+  </Dialog>
+}
+
 export function Composer({ mode }: { mode: Mode }) {
+  const [local, setLocal] = useState(false)
   const draft = app.use(currentDraft)
   const project = app.use(currentProject)!
   const agents = app.use(s => s.agents)
@@ -33,6 +56,7 @@ export function Composer({ mode }: { mode: Mode }) {
   const [plan, setPlan] = useState<{ route: RoutePreview; files: SelectedFile[] } | null>(null)
   const blocked = !!project.archivedAt || project.missing
   const usable = agents.filter(a => a.enabled && (!a.projectIds || a.projectIds.includes(project.id)))
+  const conversationId = app.use(s => s.conversationId)
 
   // ── Kim çalışacak, hangi dosyalar gidecek ──
   const { text, files, excluded, attachments, teamId, agentId, provider, model } = draft
@@ -42,12 +66,12 @@ export function Composer({ mode }: { mode: Mode }) {
     if (!input.text.trim() || blocked || /^\/(clear|undo|memory)(\s|$)/.test(input.text.trim())) { setPlan(null); return }
     let live = true
     void (async () => {
-      const route = await call('tasks.preview', { projectId: project.id, ...input })
+      const route = await call('tasks.preview', { projectId: project.id, conversationId, ...input })
       const files = route.route.project ? await call('files.suggest', { projectId: project.id, text: input.text, files: input.files, excluded }) : []
       if (live) setPlan({ route, files })
     })().catch(() => { if (live) setPlan(null) })
     return () => { live = false }
-  }, [request, project.id, agents, teams, blocked])
+  }, [request, project.id, conversationId, agents, teams, blocked])
 
   // ── @ ve / tamamlama ──
   const before = text.slice(0, caret)
@@ -126,6 +150,7 @@ export function Composer({ mode }: { mode: Mode }) {
   const ready = !blocked && (!!text.trim() || attachments.length > 0)
 
   return <div className="composer">
+    {local && <LocalAssistant close={() => setLocal(false)} />}
     {!providers.some(p => p.enabled && p.installed) && <div className="notice"><Icon name="alert" /><span>{providers.some(p => p.installed) ? 'Bütün araçlar kapalı.' : 'Claude Code, Codex veya Antigravity bulunamadı. Birini kurup oturumunu aç.'}</span><Button small onClick={() => show({ kind: 'settings', page: 'providers' })}>Ayarlar</Button></div>}
     {suggestions.length > 0 && <div className="suggest" role="listbox" id="oneriler" aria-label="Öneriler">{suggestions.map((s, i) =>
       <button key={s.insert} id={`oneri-${i}`} type="button" role="option" aria-selected={i === active} tabIndex={-1} ref={el => { if (i === active) el?.scrollIntoView({ block: 'nearest' }) }} onPointerDown={e => { e.preventDefault(); pick(s) }}>
@@ -147,11 +172,12 @@ export function Composer({ mode }: { mode: Mode }) {
           <button type="button" aria-label={`${baseName(f.path)}: çıkar`} onClick={() => dropFile(f.path)}><Icon name="close" size={11} /></button></span>)}
       </div>}
       <textarea id="istek" ref={input} rows={1} value={text} disabled={blocked} aria-label="Mesaj" role="combobox" aria-expanded={suggestions.length > 0} aria-controls="oneriler" aria-activedescendant={suggestions.length ? `oneri-${active}` : undefined}
-        placeholder={project.missing ? 'Proje klasörü yerinde değil' : project.archivedAt ? 'Arşivdeki projede yeni görev başlatılamaz' : 'Ne yapalım? @ ile uzman, / ile komut veya skill'}
+        placeholder={project.missing ? 'Proje klasörü yerinde değil' : project.archivedAt ? 'Arşivdeki projede yeni görev başlatılamaz' : 'Ne yapalım? @ uzman, / komut, Win + H sesle yazma'}
         onChange={e => { editDraft({ text: e.target.value }); setCaret(e.target.selectionStart); setHidden('') }} onSelect={e => setCaret(e.currentTarget.selectionStart)} onKeyDown={keys}
         onPaste={e => { if (e.clipboardData.files.length) { e.preventDefault(); void paste(e.clipboardData) } }} />
       <footer>
         <IconButton icon="clip" label="Dosya veya görsel ekle" disabled={blocked} onClick={() => picker.current!.click()} />
+        <IconButton icon="server" label="Ollama ile yerel soru" onClick={() => setLocal(true)} />
         <input ref={picker} type="file" multiple hidden onChange={e => { void attachDropped([...e.target.files!]); e.target.value = '' }} />
         <Select label="Kim çalışsın" className="who" value={who} options={whoOptions} onChange={choose} />
         {modelOf && models.length > 0 && <Select label="Model" className="model" value={model} onChange={v => editDraft({ model: v })} options={[{ value: null as string | null, label: 'Varsayılan model' }, ...models.map(m => ({ value: m.id, label: m.name, hint: m.group }))]} />}

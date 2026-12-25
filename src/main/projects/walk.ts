@@ -59,7 +59,21 @@ export async function walk(root: string, options: { excludes?: string[]; maxFile
     })
     for (let i = 0; i < dirs.length; i += 8) await Promise.all(dirs.slice(i, i + 8).map(d => visit(d, chain)))
   }
-  await visit('', [])
+  const initial: Rule[] = []
+  const git = path.join(root, '.git')
+  const info = path.join(git, 'info')
+  const exclude = path.join(info, 'exclude')
+  const stat = (file: string) => fs.lstat(file).catch(error => {
+    if (error.code !== 'ENOENT') throw error
+    return null
+  })
+  if ((await stat(git))?.isDirectory() && (await stat(info))?.isDirectory()) {
+    const file = await stat(exclude)
+    if (file?.isFile() && file.nlink === 1) {
+      initial.push({ base: '', rules: ignore().add(await fs.readFile(exclude, 'utf8')) })
+    }
+  }
+  await visit('', initial)
   entries.sort((a, b) => (a.path < b.path ? -1 : 1))
   return { entries, secrets, truncated }
 }

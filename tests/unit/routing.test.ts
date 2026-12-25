@@ -16,6 +16,16 @@ const run = (text: string, extra = {}) => {
   return [route.intent, route.write, route.steps.map(s => key(s.agentId)).join('+')].join(' ')
 }
 
+test('devam isteği son geliştirme uzmanını izler', () => {
+  const lastDeveloper = () => options.agents.find(a => a.builtinKey === 'frontend')!.id
+  for (const text of ['devam et', 'tamam devam et', 'onaylıyorum devam et']) {
+    assert.equal(run(text, { lastDeveloper }), 'code true frontend')
+    assert.equal(run(text, { lastDeveloper: () => undefined }), run(text))
+  }
+  assert.equal(run('devam et', { lastDeveloper: () => 'silindi' }), run('devam et'))
+  assert.equal(run('@backend devam et', { lastDeveloper }), run('@backend devam et'))
+})
+
 test('istek doğru uzmana gider, basit iş ekip çalıştırmaz', () => {
   const cases: Record<string, string> = {
     'Merhaba': 'chat false chat',
@@ -169,6 +179,10 @@ test('izin kapısı ve komut sınıfları', () => {
   const project = t.projects.get(t.project.id)
   assert.equal(p.verdict(project, 'file.modify'), 'allow')
   assert.equal(p.verdict(project, 'file.delete'), 'ask')
+  const trusted = { ...project, settings: { ...project.settings, autonomy: 'trusted' as const } }
+  for (const action of ['command.run', 'package.install', 'package.remove'] as const) assert.equal(p.verdict(trusted, action), 'allow')
+  assert.equal(p.verdict(trusted, 'git.push'), 'ask')
+  assert.equal(p.verdict(trusted, 'file.delete'), 'ask')
   assert.equal(p.verdict({ ...project, settings: { ...project.settings, autonomy: 'ask' } }, 'file.create'), 'ask')
   for (const a of ['package.install', 'command.run', 'git.push', 'obsidian.write', 'git.commit'] as const) assert.equal(p.verdict(project, a), 'ask', a)
   const approval = p.request({ projectId: project.id, action: 'command.run', title: 'x', details: ['npm test'] })
