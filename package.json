@@ -1,7 +1,7 @@
 {
   "name": "trio-studio",
   "productName": "Trio Studio",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "description": "Claude Code, Codex ve Antigravity için ortak çalışma alanı",
   "author": "Trio Studio",
   "license": "MIT",

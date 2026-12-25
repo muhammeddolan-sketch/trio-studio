@@ -65,7 +65,7 @@ Trio araçları kendi kurulum klasörlerinde, `PATH` içinde ve npm'in genel kla
 
 ## Durum
 
-Sürüm 0.8.2, kişisel bir proje. Otomatik testler gerçek uygulamayı kullanır, ama araç yanıtları benzetilmiştir. Daha küçük bir test grubu gerçek araçları benzetilmiş modelle çalıştırır. Skill'leri, MCP çağrılarını, limitin dolmasını ve projedeki kanca ve sunucuların kendiliğinden çalışmadığını sınar.
+Sürüm 0.8.3, kişisel bir proje. Otomatik testler gerçek uygulamayı kullanır, ama araç yanıtları benzetilmiştir. Daha küçük bir test grubu gerçek araçları benzetilmiş modelle çalıştırır. Skill'leri, MCP çağrılarını, limitin dolmasını ve projedeki kanca ve sunucuların kendiliğinden çalışmadığını sınar.
 
 Gerçek modellerle şunlar birer kez denendi: her araçla küçük bir değişiklik, üç aracın birlikte çalıştığı beş adımlı ekip görevi, Codex'in iki dakikadan kısa sürede sıfırdan yazdığı küçük bir uygulama, Claude'a ve Codex'e görsel sorma. Daha uzun görevler ve Gmail gibi bir hesap hizmetinin çağrılması denenmedi.
 

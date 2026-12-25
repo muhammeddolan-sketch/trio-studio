@@ -1,5 +1,11 @@
 /** Yeni sürüm en üste eklenir; ilk kayıt package.json sürümüyle aynı olmalı (tests/unit/changelog.test.ts). */
 export const releases: { version: string; date: string; items: string[] }[] = [
+  { version: '0.8.3', date: '26 Aralık 2026', items: [
+    'Yeni Eklentiler ekranı: skill\'ler, eklentiler ve bağlantılar tek yerde. "Yeni sohbet"in altından açılır; Ayarlar\'daki sayfalar buraya taşındı.',
+    'Klasörden veya herkese açık GitHub deposundan skill ekleyebilirsin. Eklenen skill kapalı başlar, metnini uygulamada okursun.',
+    'Eklentinin skill\'leri ve bağlantıları tek düğmeyle açılıp kapanır.',
+    'Açtığın skill\'i artık Antigravity de kendiliğinden kullanabilir.'
+  ] },
   { version: '0.8.2', date: '25 Aralık 2026', items: [
     'Git çalışma klasörlerindeki .git dosyası artık yanlışlıkla silinmiyor.',
     '"Sen başlat", "çalıştır", "kapat" gibi istekler iş sayılıyor; asistan komutu sana yazdırmak yerine kendisi istiyor.',

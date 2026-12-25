@@ -201,6 +201,6 @@ test('ekler: tür içerikten anlaşılır, gizli ve ikili dosya alınmaz', () =>
   assert.deepEqual([a.add('ekran.bmp', png).name, a.add('C:\\x\\not.md', Buffer.from('ş')).name], ['ekran.png', 'not.md'])
   for (const [name, data] of [['.env', 'a'], ['x.exe', Buffer.from([0xff, 0xfe, 0])], ['k.txt', '-----BEGIN PRIVATE KEY-----']] as const) assert.throws(() => a.add(name, Buffer.from(data as string)))
   assert.throws(() => a.path({ id: '../x', name: 'a.png', kind: 'image' }))
-  a.cleanup(new Set(), -1)
+  a.cleanup(new Set(), -1000)
   assert.equal(fs.readdirSync(path.join(t.dir, 'ekler')).length, 0)
 })
