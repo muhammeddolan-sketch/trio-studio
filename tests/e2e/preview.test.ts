@@ -173,3 +173,32 @@ test('sunucu kapalıyken sebep görünür, açılınca yeniden dene çalışır;
   assert.equal(await page.locator('webview').count(), 0)
   assert.deepEqual(t.errors.filter(e => !/GUEST_VIEW_MANAGER_CALL/.test(e)), [])
 })
+
+test('yerel site ararken proje değişirse bulunan site yeni projede açılmaz', async () => {
+  const { page, app } = t
+  // İlk aramanın yanıtı proje değiştikten sonra gelir, sonraki arama boş döner.
+  await app.evaluate(({ ipcMain, dialog }, folder) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...input: unknown[]) => unknown> })._invokeHandlers
+    const real = handlers.get('trio')!
+    const found = [[{ url: 'http://localhost:9/eski', title: 'Eski' }], []]
+    handlers.set('trio', async (...input) => {
+      if (input[1] !== 'preview.servers') return real(...input)
+      const value = found.shift()
+      if (value?.length) await new Promise<void>(done => { Object.assign(globalThis, { answer: done }) })
+      return { ok: true, value }
+    })
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
+  }, fs.mkdtempSync(path.join(t.dir, 'ucuncu-')))
+  const open = page.getByRole('button', { name: 'Önizleme', exact: true }).first()
+  await open.click()
+  await page.getByText('Yerel site aranıyor').waitFor()
+  await page.locator('.project-switch').click()
+  await page.getByRole('menuitem', { name: 'Klasör aç' }).click()
+  await page.getByRole('heading', { name: /^ucuncu-/ }).waitFor()
+  await app.evaluate(() => (globalThis as unknown as { answer: () => void }).answer())
+  await page.evaluate(() => window.trio.call('app.info'))
+  await open.click()
+  await address().waitFor()
+  assert.equal(await address().inputValue(), '')
+  assert.equal(await page.locator('webview').count(), 0)
+})
