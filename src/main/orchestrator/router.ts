@@ -47,7 +47,7 @@ const rx = {
   order: /\b(duzelt|degistir|ekle|olustur|kaldir|guncelle|uygula|gelistir|iyilestir|donustur|yenile|ayarla|hizala|buyut|kucult|temizle|sadelestir|hizlandir|tamamla|yaz|yap|sil|tasi|kur|bagla|cevir|cikar|koy)(in|yin|iver|sana|alim|elim|yelim)?(?=\s*([,.;:!)]|$|ve\b|sonra\b|lutfen\b))|^(please )?(fix|add|change|create|update|remove|rename|build|write|convert|replace|move|implement|refactor)\b/u,
   plan: /\b(plan\p{L}*|yol haritasi|adimlara bol\p{L}*|mimari\p{L}*|roadmap)\b/u,
   design: /\b(tasarla|tasarim\p{L}*|redesign|ui oneri\p{L}*|ux)\b/u,
-  review: /\b(incele\p{L}*|denetle\p{L}*|gozden gecir\p{L}*|kontrol et\p{L}*|hata bul\p{L}*|review|audit)\b/u,
+  review: /\b(incele\p{L}*|denetle\p{L}*|gozden gecir\p{L}*|kontrol et\p{L}*|(hata\p{L}*|bug\p{L}*)( var mi)? bul\p{L}*|review|audit)\b/u,
   test: /\b(test\p{L}*|birim test\p{L}*|senaryo\p{L}*)\b/u,
   docs: /\b(dokumantasyon\p{L}*|belgele\p{L}*|readme|kilavuz\p{L}*|docs?)\b/u,
   research: /\b(arastir\p{L}*|karsilastir\p{L}*|secenekleri)\b/u,
@@ -56,6 +56,8 @@ const rx = {
   frontend: /\b(buton\p{L}*|dugme\p{L}*|reng\p{L}*|renk\p{L}*|css|stil\p{L}*|ekran\p{L}*|sayfa\p{L}*|bilesen\p{L}*|menu\p{L}*|animasyon\p{L}*|ikon\p{L}*|simge\p{L}*|arayuz\p{L}*|form\p{L}*|panel\p{L}*|basli[kg]\p{L}*|yazi tipi|font\p{L}*|modal|header|footer|navbar|tema\p{L}*|responsive|html|react|vue|svelte)\b/u,
   backend: /\b(api|sunucu\p{L}*|veritaban\p{L}*|sql|endpoint\p{L}*|server|backend|migration|goc\p{L}*|kuyruk\p{L}*|cron|webhook\p{L}*|yetki\p{L}*|auth|oturum\p{L}*|token\p{L}*|servis\p{L}*|script\p{L}*)\b/u,
   project: /\b(proje\p{L}*|kod\p{L}*|dosya\p{L}*|fonksiyon\p{L}*|sinif\p{L}*|modul\p{L}*|hata\p{L}*|bug|uygulama\p{L}*|repo\p{L}*|klasor\p{L}*|degisken\p{L}*|import\p{L}*|commit\p{L}*)\b|\b[\w-]+\.(js|ts|tsx|jsx|css|html|py|go|rs|json|md|mjs|vue|java|cs|sql)\b/u,
+  /** Yalnız selamlaşma ve onay sözcükleri. Bunun dışındaki her istek projeyi okuyabilir: tanınmayan istek araçsız kalmaz. */
+  smallTalk: /^([^\p{L}\p{N}]|\b(selam\p{L}*|merhaba\p{L}*|hey|hi|hello|gunaydin|iyi (gunler|aksamlar|geceler|calismalar)|nasilsin\p{L}*|nasil gidiyor|naber|ne haber|tesekkur\p{L}*( ederim)?|sag ?ol|eyvallah|thanks|thank you|tamam|ok|okay|peki|super|harika|gorusuruz)\b)*$/u,
   complete: /\b(bastan sona|sifirdan|uctan uca|tam kapsamli|komple|eksiksiz|yeni bir (uygulama|proje|site|oyun|sistem)\p{L}*)\b/u,
   product: /\b(uygulama\p{L}*|proje\p{L}*|site\p{L}*|oyun\p{L}*|sistem\p{L}*|platform\p{L}*|app)\b/u
 }
@@ -142,7 +144,7 @@ export function routeMessage(raw: string, options: RouteOptions): RouteResult {
   }
   const expert = (special ? byKey(special) : intent === 'code' ? developer() : byKind(intent)) ?? fallback
 
-  const base = { intent, complexity, project: intent !== 'chat' }
+  const base = { intent, complexity, project: intent !== 'chat' || (!parsed.command && !rx.smallTalk.test(t)) }
   const linked = mentioned(t, options.connectors ?? [])
   const done = (route: Omit<Route, 'intent' | 'complexity' | 'project' | 'write'> & Partial<Route>): RouteResult => {
     const merged = { ...base, write: false, ...route }

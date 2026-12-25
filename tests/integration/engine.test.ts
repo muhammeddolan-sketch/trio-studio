@@ -32,7 +32,17 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
     assert.deepEqual(s.notes, ['Görev bitti'])
   })
 
-  it('sohbet proje dosyası görmez, tek asistan yanıtlar', async () => {
+  it('sohbet asistanı selam dışında projeyi okur, yazamaz', async () => {
+    const s = await studio(base)
+    const task = await s.wait(s.send('kasayı tara oradan bak').id)
+    assert.equal(task.status, 'succeeded', task.error ?? '')
+    const [call] = s.calls()
+    assert.equal(call.role, 'Sohbet Asistanı')
+    assert.ok(call.args.some((a: string) => a.startsWith('Read,Glob,Grep')) && !call.canWrite)
+    assert.match(call.prompt, /yalıtılmış kopyasıdır/)
+  })
+
+  it('selamlaşma proje dosyası görmez, tek asistan yanıtlar', async () => {
     const s = await studio(base)
     const task = await s.wait(s.send('Merhaba').id)
     assert.equal(task.status, 'succeeded')

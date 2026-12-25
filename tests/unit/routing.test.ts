@@ -58,6 +58,14 @@ test('istek doğru uzmana gider, basit iş ekip çalıştırmaz', () => {
   for (const [text, expected] of Object.entries(cases)) assert.equal(run(text), expected, text)
 })
 
+test('yalnız selamlaşma dosyasız gider; tanınmayan istek de projeyi okuyabilir', () => {
+  const project = (text: string) => { const { route } = routeMessage(text, options); return [route.project, route.write] }
+  for (const text of ['selam', 'Merhaba!', 'nasılsın?', 'Selam, nasıl gidiyor?', 'teşekkürler', 'tamam', '/summary']) assert.deepEqual(project(text), [false, false], text)
+  for (const text of ['kasayı tara oradan bak', 'sen bu kasanın içine bakamıyor musun', 'en son ne iş yaptık', 'kaldığımız yerden devam et', 'login bozuk', 'neler var burada', 'selam, notlarıma bak']) assert.deepEqual(project(text), [true, false], text)
+  assert.deepEqual(project(`selam${' '.repeat(5000)}x`), [true, false], 'uzun boşluk kilitlemez')
+  for (const text of ['hataları bul', 'bug bul', 'hata var mı bul']) assert.equal(run(text), 'review false review', text)
+})
+
 test('adı geçen hesap bağlantısı tek adımlı işi Claude\'a verir, seçilen asistana dokunmaz', () => {
   const connectors = ['Gmail', 'Google Calendar', 'Google Drive', 'Google Cloud BigQuery', 'Slack', 'Canva', 'OpenSEO', 'Claude Docs']
   const steps = (text: string, extra = {}) => routeMessage(text, { ...options, connectors, ...extra }).route.steps.map(s => [s.provider ?? null, s.note?.split(' yalnız')[0]])

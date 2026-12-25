@@ -44,7 +44,7 @@ const categoryNames: Record<Memory['category'], string> = {
   decision: 'karar', fix: 'çözülen hata', issue: 'bilinen sorun', todo: 'yapılacak', summary: 'önceki görev'
 }
 const tasks: Record<StepKind, string> = {
-  chat: 'Soruyu yanıtla.', plan: 'İsteği uygulamak için kısa bir plan hazırla. Dosya değiştirme.', design: 'Somut arayüz önerisi ver. Dosya değiştirme.',
+  chat: 'Soruyu yanıtla; yanıtı projedeyse dosyalara bak. Dosya değiştirme.', plan: 'İsteği uygulamak için kısa bir plan hazırla. Dosya değiştirme.', design: 'Somut arayüz önerisi ver. Dosya değiştirme.',
   code: 'İsteği uygula. Yalnızca gereken yerleri değiştir. Sonunda ne değiştiğini ve nasıl denenebileceğini birkaç cümleyle yaz.',
   review: 'İncele. Dosya değiştirme. Bulduğun her sorun için dosya, satır ve hangi durumda ne olacağını yaz.',
   test: 'İstenen davranış için test yaz veya eksik testleri tamamla.', doc: 'İstenen belgeyi yaz veya güncelle.', research: 'Projeyi inceleyip soruyu kanıtıyla yanıtla. Dosya değiştirme.'
