@@ -48,11 +48,11 @@ test('sağlayıcı kapatılır, modeli ayarlanır, araçlar yeniden taranır', a
   await page.getByRole('switch', { name: 'Codex kullanılsın' }).click()
   await until(async () => await checked('Codex kullanılsın') === 'false')
   const claude = page.locator('.provider', { hasText: 'Claude' })
-  await claude.getByRole('button', { name: /^Varsayılan model/ }).click()
+  await claude.getByRole('button', { name: /^Hafif işler/ }).click()
   const model = page.getByRole('menuitemradio').nth(1)
   const name = (await model.innerText()).split('\n')[0]!
   await model.click()
-  await claude.getByRole('button', { name: `Varsayılan model: ${name}` }).waitFor()
+  await claude.getByRole('button', { name: `Hafif işler: ${name}` }).waitFor()
   for (const on of ['true', 'false']) {
     await page.getByRole('switch', { name: 'Ortamdaki API anahtarlarını kullan' }).click()
     await until(async () => await checked('Ortamdaki API anahtarlarını kullan') === on)
@@ -111,7 +111,7 @@ test('kısayol değiştirilir, çakışan reddedilir, varsayılana döner', asyn
 test('ekip kurulur, kopyalanır, seçilir ve silinir', async () => {
   const { page } = t
   await open('Ekipler')
-  await page.getByRole('button', { name: 'Yeni ekip' }).click()
+  await page.getByRole('button', { name: 'Kendin kur' }).click()
   await page.getByLabel('Ad', { exact: true }).fill('İkili')
   for (const agent of ['Yazılım Mimarı', 'Kod Denetçisi']) {
     await page.getByRole('button', { name: 'Uzman ekle' }).click()
@@ -133,6 +133,37 @@ test('ekip kurulur, kopyalanır, seçilir ve silinir', async () => {
   await until(() => calls(t).length === before + 2)
   assert.deepEqual(calls(t).slice(before).map(c => c.role).sort(), ['Kod Denetçisi', 'Yazılım Mimarı'])
   await page.locator('.task-toggle', { hasText: 'Başarılı' }).waitFor()
+})
+
+test('Trio projeye göre ekip önerir; efor yazma alanından seçilir', async () => {
+  const { page } = t
+  await open('Ekipler')
+  await page.getByRole('button', { name: /^Önceliğin/ }).click()
+  await page.getByRole('menuitemradio', { name: /^Sağlamlık/ }).click()
+  await page.getByRole('button', { name: 'Ekip öner' }).click()
+  assert.match(await page.getByLabel('Ad', { exact: true }).inputValue(), / ekibi$/)
+  assert.ok(await page.locator('.member').count() >= 4)
+  if (process.env.TRIO_SHOTS) await page.screenshot({ path: path.join(process.env.TRIO_SHOTS, 'ekip-oneri.png') })
+  const name = await page.getByLabel('Ad', { exact: true }).inputValue()
+  await page.getByRole('button', { name: 'Kaydet' }).click()
+  await page.getByRole('button', { name: `${name}: işlemler` }).waitFor()
+  if (process.env.TRIO_SHOTS) await page.screenshot({ path: path.join(process.env.TRIO_SHOTS, 'ekipler.png') })
+  await menu(name, 'Sil')
+  await confirm('Sil')
+  await close()
+  await page.locator('aside.right .person', { hasText: 'Otomatik' }).click()
+  await page.locator('#istek').fill('Merhaba')
+  await page.getByRole('button', { name: /^Efor: Otomatik efor: düşük/ }).waitFor()
+  if (process.env.TRIO_SHOTS) await page.screenshot({ path: path.join(process.env.TRIO_SHOTS, 'efor.png') })
+  await page.getByRole('button', { name: /^Efor/ }).click()
+  await page.getByRole('menuitemradio', { name: 'Çok yüksek efor' }).click()
+  const before = calls(t).length
+  await ask(t, 'Merhaba')
+  await until(() => calls(t).length === before + 1)
+  const { args } = calls(t).at(-1)!
+  assert.equal(args[args.indexOf('--effort') + 1], 'xhigh')
+  await page.getByRole('button', { name: /^Efor/ }).click()
+  await page.getByRole('menuitemradio', { name: /^Otomatik efor/ }).click()
 })
 
 test('hazır uzman düzenlenir, kopyalanır ve ilk haline döner', async () => {

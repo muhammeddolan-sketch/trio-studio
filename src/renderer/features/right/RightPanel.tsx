@@ -33,6 +33,7 @@ function TeamPanel() {
     <div className="section-title"><span>Ekipler</span><IconButton icon="edit" size={13} label="Ekipleri düzenle" onClick={() => show({ kind: 'settings', page: 'teams' })} /></div>
     <button type="button" className="row person" aria-pressed={!draft.teamId && !draft.agentId && !draft.provider} onClick={() => choose({})}><Brand size={13} /><span>Otomatik<small>İsteğe göre en az uzman</small></span></button>
     {teams.map(t => <button key={t.id} type="button" className="row person" aria-pressed={draft.teamId === t.id} onClick={() => choose({ teamId: t.id })}><Icon name="users" /><span>{t.name}<small>{t.description}</small></span></button>)}
+    {!teams.length && <button type="button" className="row person" onClick={() => show({ kind: 'settings', page: 'teams' })}><Icon name="plus" /><span>Ekip kur<small>Kendin seç veya Trio önersin</small></span></button>}
     <div className="section-title"><span>Uzmanlar</span><IconButton icon="edit" size={13} label="Uzmanları düzenle" onClick={() => show({ kind: 'settings', page: 'agents' })} /></div>
     {usable.map(a => <button key={a.id} type="button" className="row person" aria-pressed={draft.agentId === a.id} onClick={() => choose({ agentId: a.id })}><span className={`tint ${a.color}`}><Icon name={isIcon(a.icon) ? a.icon : 'tool'} /></span><span>{a.name}<small>{a.description}</small></span><ProviderMark id={a.provider} /></button>)}
   </div>

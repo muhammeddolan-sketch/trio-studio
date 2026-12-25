@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Agents } from '../../src/main/agents/agents.ts'
+import { suggestTeam } from '../../src/main/agents/suggest.ts'
+import { retiredTeams } from '../../src/main/agents/defaults.ts'
+import { withEffort } from '../../src/shared/models.ts'
 import { choose, remaining } from '../../src/main/orchestrator/policy.ts'
 import { parseInput, routeMessage } from '../../src/main/orchestrator/router.ts'
 import { classifyCommand, Permissions } from '../../src/main/permissions/permissions.ts'
@@ -18,7 +21,7 @@ const run = (text: string, extra = {}) => {
 
 test('devam isteği son geliştirme uzmanını izler', () => {
   const lastDeveloper = () => options.agents.find(a => a.builtinKey === 'frontend')!.id
-  for (const text of ['devam et', 'tamam devam et', 'onaylıyorum devam et']) {
+  for (const text of ['devam et', 'tamam devam et', 'onaylıyorum devam et', 'tamam bunları yapmaya başla sırayla', 'hepsini sırayla yap', 'başla']) {
     assert.equal(run(text, { lastDeveloper }), 'code true frontend')
     assert.equal(run(text, { lastDeveloper: () => undefined }), run(text))
   }
@@ -32,6 +35,10 @@ test('istek doğru uzmana gider, basit iş ekip çalıştırmaz', () => {
     'nasılsın?': 'chat false chat',
     'Bu butonun rengini değiştir.': 'code true frontend',
     'Giriş ekranındaki butonu düzelt.': 'code true frontend',
+    'tamam bunları yapmaya başla sırayla': 'code true backend',
+    'hadi başla': 'code true backend',
+    'Testleri düzeltmeye başla': 'code true backend',
+    'Oyun ne zaman başladı?': 'chat false chat',
     'Butonu düzeltir misin?': 'code true frontend',
     'performans sorunlarını incele': 'review false performance',
     'API uç noktasına sayfalama ekle': 'code true backend',
@@ -90,10 +97,10 @@ test('adı geçen hesap bağlantısı tek adımlı işi Claude\'a verir, seçile
   assert.ok(steps('@ekip Slack butonunu ekle').length > 1 && steps('@ekip Slack butonunu ekle').every(([p]) => !p))
 })
 
-test('büyük iş tam ekibi önerir, aşamalar sıralıdır', () => {
+test('büyük işe yetecek en küçük ekip kurulur, aşamalar sıralıdır', () => {
   const { route } = routeMessage('Yeni bir uygulamayı baştan sona geliştir.', options)
   assert.equal(route.complexity, 'complex')
-  assert.deepEqual(route.steps.map(s => [s.stage, s.kind]), [[1, 'plan'], [1, 'plan'], [1, 'design'], [2, 'code'], [3, 'code'], [4, 'review'], [4, 'test']])
+  assert.deepEqual(route.steps.map(s => [s.stage, s.kind]), [[1, 'plan'], [2, 'code'], [3, 'code'], [4, 'review']])
   assert.deepEqual(routeMessage('@Codex yeni bir uygulamayı baştan sona geliştir.', options).route.steps.map(s => [s.kind, s.provider]), [['code', 'codex']], 'seçilen asistan ekiple değişmez')
 })
 
@@ -114,12 +121,15 @@ test('anma ve eğik çizgi komutları', () => {
   assert.equal(p.text, 'şu @bilinmeyen butonu düzelt')
   assert.equal(parseInput('/fixer x', []).command, null)
   assert.equal(parseInput('mail@claude.com', []).providers.length, 0)
-  assert.equal(run('@ekip butonu düzelt'), 'code true manager+design+frontend+review+test')
+  assert.equal(run('@ekip butonu düzelt'), 'code true frontend+review')
   const two = routeMessage('@Claude @Codex butonu düzelt', options).route
   assert.deepEqual(two.steps.map(s => [s.kind, s.provider, s.stage]), [['code', 'claude', 1], ['review', 'codex', 2]])
   assert.equal(run('/review menü'), 'review false review')
-  const quick = agents.teams().find(x => x.builtinKey === 'quick')!
-  assert.equal(run('api hatasını düzelt', { teamId: quick.id }), 'code true backend+review')
+  const member = (key: string, kind: 'code' | 'test') => ({ agentId: agents.list().find(x => x.builtinKey === key)!.id, kind, stage: 1, enabled: true })
+  const mine = { id: 'm', name: 'Benim', description: '', builtinKey: null, sort: 0, members: [member('backend', 'code'), member('test', 'test')] }
+  assert.equal(run('api hatasını düzelt', { teams: [mine], teamId: 'm' }), 'code true backend+test')
+  assert.equal(run('@ekip api hatasını düzelt', { teams: [mine] }), 'code true backend+test', 'kendi ekibi önce gelir')
+  assert.equal(run('@ekip ödeme akışı için plan hazırla', { teams: [mine] }), 'plan false manager+architect', 'işi yapamayan ekip çağrılmaz')
 })
 
 test('uzman ve ekip yaşam döngüsü', () => {
@@ -137,33 +147,82 @@ test('uzman ve ekip yaşam döngüsü', () => {
   agents.reset()
   assert.equal(agents.get(chat.id).name, 'Sohbet Asistanı')
   assert.ok(agents.teams().some(x => x.name === 'Benim'))
-  assert.equal(agents.teams().length, 13)
+  assert.equal(agents.teams().length, 1)
 })
 
 const now = Date.now()
 const quota = (provider: ProviderId, left: number, group = provider === 'antigravity' ? 'Gemini' : '', resetAt: number | null = now + 1e6): QuotaState =>
   ({ provider, status: 'ready', updatedAt: now, error: null, rows: [{ group, label: '5 saat', window: '5h', left, resetAt }, { group, label: 'Haftalık', window: 'week', left: 100, resetAt }] })
 const developer = agents.list().find(a => a.builtinKey === 'backend')!
+const models = {
+  claude: ['fable', 'opus', 'sonnet', 'haiku'], codex: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-sol', 'gpt-6-luna'],
+  antigravity: ['neon-high', 'neon-medium', 'neon-low', 'carbon-medium', 'carbon-high', 'hydrogen-high', 'hydrogen-xhigh', 'hydrogen-low'].map(n => `gemini-4-${n}`)
+} as unknown as Record<ProviderId, { id: string; name: string }[]>
+for (const id of ['claude', 'codex', 'antigravity'] as const) models[id] = (models[id] as unknown as string[]).map(m => ({ id: m, name: m }))
 const pick = (codex: number, claude: number, extra = {}) => {
-  const c = choose({ agent: developer, complexity: 'normal', quotas: [quota('codex', codex), quota('claude', claude), quota('antigravity', 90)], settings: { ...t.settings.all(), 'providers.codex.economy': 'mini' }, usable: () => true, ...extra })
-  return `${c.action} ${c.provider} ${c.model}`
+  const c = choose({ agent: developer, weight: 'medium', models: id => models[id], quotas: [quota('codex', codex), quota('claude', claude), quota('antigravity', 90)], settings: t.settings.all(), usable: () => true, ...extra })
+  return `${c.action} ${c.provider} ${c.model} ${c.effort}`
 }
 
 test('kota eşikleri: normal, ekonomik, alternatif, koruma, bitti', () => {
-  assert.equal(pick(80, 80), 'run codex null')
-  assert.equal(pick(35, 80), 'run codex mini')
-  assert.equal(pick(35, 80, { complexity: 'complex' }), 'run codex null')
-  assert.equal(pick(15, 80), 'run claude null')
-  assert.equal(pick(15, 12), 'run antigravity null')
-  assert.equal(pick(5, 15), 'run claude sonnet')
-  assert.equal(pick(5, 80, { forced: 'codex' }), 'run codex mini')
-  assert.equal(pick(0, 80, { forced: 'codex' }), 'run claude null')
-  assert.equal(pick(0, 0, { usable: (p: ProviderId) => p !== 'antigravity' }), 'wait codex null')
-  assert.equal(pick(80, 80, { usable: () => false }), 'none codex null')
-  assert.equal(pick(80, 0, { exclude: new Set(['codex']), needsImages: true }), 'none codex null')
-  assert.equal(pick(5, 80, { agent: { ...developer, priority: 'high' } }), 'run codex mini')
+  const [sol, son] = ['gpt-6.2-sol', 'sonnet']
+  assert.equal(pick(80, 80), `run codex ${sol} medium`)
+  assert.equal(pick(35, 80), `run codex ${sol} low`)
+  assert.equal(pick(35, 80, { effort: 'high' }), `run codex ${sol} high`, 'seçilen efor kota için düşürülmez')
+  assert.equal(pick(35, 80, { weight: 'heavy' }), 'run codex null high')
+  assert.equal(pick(15, 80), `run claude ${son} medium`)
+  assert.equal(pick(15, 12), 'run antigravity gemini-4-neon-medium medium')
+  assert.equal(pick(5, 15), `run claude ${son} low`)
+  assert.equal(pick(5, 80, { forced: 'codex' }), `run codex ${sol} low`)
+  assert.equal(pick(0, 80, { forced: 'codex' }), `run claude ${son} medium`)
+  assert.equal(pick(0, 0, { usable: (p: ProviderId) => p !== 'antigravity' }), `wait codex ${sol} low`)
+  assert.equal(pick(80, 80, { usable: () => false }), `none codex ${sol} medium`)
+  assert.equal(pick(80, 0, { exclude: new Set(['codex']), needsImages: true }), `none codex ${sol} medium`)
+  assert.equal(pick(5, 80, { agent: { ...developer, priority: 'high' } }), `run codex ${sol} low`)
   const off = { ...t.settings.all(), 'quota.switching': false }
-  assert.equal(choose({ agent: developer, complexity: 'normal', quotas: [quota('codex', 0), quota('claude', 90)], settings: off, usable: () => true }).action, 'wait')
+  assert.equal(choose({ agent: developer, weight: 'medium', models: () => [], quotas: [quota('codex', 0), quota('claude', 90)], settings: off, usable: () => true }).action, 'wait')
+})
+
+test('işin ağırlığı modeli ve eforu belirler', () => {
+  const weights = (text: string) => routeMessage(text, options).route.steps.map(s => s.weight).join()
+  const cases: Record<string, string> = {
+    'Merhaba': 'light', 'README dosyasını güncelle': 'light', '/summary': 'light', 'Bu butonun rengini değiştir.': 'medium', 'src/app.ts dosyasını incele': 'medium',
+    'ödeme akışı için plan hazırla': 'heavy', 'güvenlik açığı var mı incele': 'heavy', 'API yetki kontrolündeki güvenlik açığını düzelt': 'heavy',
+    'Yeni bir uygulamayı baştan sona geliştir.': 'heavy,heavy,heavy,heavy'
+  }
+  for (const [text, expected] of Object.entries(cases)) assert.equal(weights(text), expected, text)
+  const all = (weight: string, extra = {}) => (['claude', 'codex', 'antigravity'] as const).map(forced => pick(80, 80, { forced, weight, ...extra }).split(' ').slice(2).join(' '))
+  assert.deepEqual(all('light'), ['haiku low', 'gpt-6-luna low', 'gemini-4-hydrogen-low low'])
+  assert.deepEqual(all('heavy'), ['null high', 'null high', 'gemini-4-carbon-high high'])
+  assert.deepEqual(all('medium', { models: () => [] }), ['null medium', 'null medium', 'null medium'], 'listede olmayan model istenmez')
+  assert.deepEqual(all('light', { model: 'gemini-4-neon-high' })[2], 'gemini-4-neon-high high', 'elle seçilen model değişmez')
+  assert.deepEqual(all('light', { model: 'gemini-4-neon-high', effort: 'low' })[2], 'gemini-4-neon-low low')
+  assert.deepEqual(withEffort('gemini-4-carbon-medium', 'xhigh', models.antigravity), { model: 'gemini-4-carbon-high', effort: 'high' }, 'olmayan efor en yakın alta iner')
+  assert.equal(pick(80, 80, { agent: { ...developer, model: 'ozel' }, weight: 'light' }), 'run codex ozel low')
+})
+
+test('ekip önerisi projeye, geçmişe ve isteğe uyar', () => {
+  const list = agents.list()
+  const id = (k: string) => list.find(a => a.builtinKey === k)!.id
+  const suggest = (files: string[], pace: 'fast' | 'solid', focus: 'code' | 'design', used: [string, number][] = []) =>
+    suggestTeam({ project: 'P', agents: list, files, pace, focus, used: new Map(used.map(([k, n]) => [id(k), n])) }).members.map(m => `${key(m.agentId)}${m.stage}`).join(' ')
+  assert.equal(suggest(['a.css', 'b.html'], 'fast', 'code'), 'frontend1 review2')
+  assert.equal(suggest(['a.go'], 'fast', 'code'), 'backend1 review2')
+  assert.equal(suggest(['a.go'], 'fast', 'design'), 'design1 frontend2 review3')
+  assert.equal(suggest(['a.go', 'b.css'], 'solid', 'code'), 'manager1 backend2 frontend3 review4 test4')
+  assert.equal(suggest(['a.go'], 'fast', 'code', [['frontend', 4], ['docs', 3]]), 'frontend1 review2 docs3')
+  assert.equal(suggest([], 'fast', 'code', [['frontend', 2]]), 'backend1 review2', 'iki adım alışkanlık sayılmaz')
+})
+
+test('eski hazır ekipler kalkar, değiştirilen kullanıcıda kalır', () => {
+  const db = core()
+  const first = new Agents(db.db, db.bus)
+  const id = (k: string) => first.list().find(a => a.builtinKey === k)!.id
+  retiredTeams.forEach((x, sort) => {
+    db.db.insert('teams', { id: x.key, name: x.key === 'quick' ? 'Benim hızlım' : x.name, description: x.description, builtin_key: x.key, sort })
+    x.members.forEach(([k, kind, stage], position) => db.db.insert('team_members', { team_id: x.key, agent_id: id(k), position, kind, stage, enabled: x.key === 'docs' && position ? 0 : 1 }))
+  })
+  assert.deepEqual(new Agents(db.db, db.bus).teams().map(x => [x.name, x.builtinKey]), [['Benim hızlım', null], ['Dokümantasyon', null]])
 })
 
 test('Antigravity grupları ayrı; süresi geçen kayıt dolu sayılır', () => {

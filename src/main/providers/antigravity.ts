@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { QuotaRow, Usage } from '../../shared/types/domain.ts'
+import { effortSuffix } from '../../shared/models.ts'
 import { toDefinitions } from '../mcp/definition.ts'
 import { bridged, readJson, runDecoded, runProcess } from './process.ts'
 import type { Adapter, Decoder, RunEvent } from './types.ts'
@@ -78,7 +79,8 @@ export const antigravity: Adapter = {
     }
     const args = [
       '--settings', JSON.stringify(servers.length ? bridgedSettings(servers.map(s => s.name)) : lockedSettings), '--sandbox', '--disable-slash-commands',
-      '--input-format', 'stream-json', '--output-format', 'stream-json', ...(req.model ? ['--model', req.model] : []), '-p', ''
+      '--input-format', 'stream-json', '--output-format', 'stream-json', ...(req.model ? ['--model', req.model] : []),
+      ...(req.effort && !effortSuffix.test(req.model ?? '') ? ['--effort', req.effort] : []), '-p', ''
     ]
     const input = JSON.stringify({ event: 'user', message: { role: 'user', content: req.prompt } }) + '\n'
     return runDecoded(command, args, { cwd: req.cwd, input, signal: req.signal, timeoutMs: req.timeoutMs, ...bridged(req) }, antigravityDecoder(emit))

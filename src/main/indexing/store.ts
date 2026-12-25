@@ -19,7 +19,7 @@ CREATE INDEX imports_target ON imports(target);
 CREATE VIRTUAL TABLE body USING fts5(path, symbols, content, content='', contentless_delete=1, tokenize='unicode61 remove_diacritics 2');
 PRAGMA user_version=${version};`
 
-export interface IndexResult { files: number; indexed: number; truncated: boolean; changed: number }
+export interface IndexResult { files: number; indexed: number; changed: number }
 
 /** Proje başına ayrı dosya: bir projenin dizini başka projenin sorgusunda açılamaz. */
 export class IndexStore {
@@ -44,7 +44,7 @@ export class IndexStore {
   close() { this.#db.close() }
 
   async update(root: string, options: { excludes: string[]; maxFileKb: number }): Promise<IndexResult> {
-    const { entries, truncated } = await walk(root, { excludes: options.excludes })
+    const { entries } = await walk(root, { excludes: options.excludes })
     const known = new Map(this.#db.all<{ id: number; path: string; size: number; mtime: number }>('SELECT id,path,size,mtime FROM files').map(f => [f.path, f]))
     const paths = new Set(entries.map(e => e.path))
     const stale = entries.filter(e => { const k = known.get(e.path); return !k || k.size !== e.size || k.mtime !== e.mtimeMs })
@@ -81,7 +81,7 @@ export class IndexStore {
       await new Promise(resolve => setImmediate(resolve))
     }
     const count = this.#db.get<{ files: number; texts: number }>('SELECT count(*) files, coalesce(sum(has_text),0) texts FROM files')!
-    return { files: count.files, indexed: count.texts, truncated, changed: stale.length + removed.length }
+    return { files: count.files, indexed: count.texts, changed: stale.length + removed.length }
   }
 
   search(query: string, limit = 60) {

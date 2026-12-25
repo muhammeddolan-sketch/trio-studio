@@ -23,17 +23,16 @@ const ignoredBy = (chain: Rule[], rel: string, dir: boolean) => {
 }
 
 /** Proje dosyalarını gezer. Üretilmiş klasör, gizli dosya, .gitignore ve bağlantılar dışarıda kalır. */
-export async function walk(root: string, options: { excludes?: string[]; maxFiles?: number; signal?: AbortSignal } = {}) {
-  const maxFiles = options.maxFiles ?? 20_000
+export async function walk(root: string, options: { excludes?: string[]; signal?: AbortSignal } = {}) {
   const entries: Entry[] = []
   const secrets: string[] = []
-  let truncated = false
   const own: Rule[] = options.excludes?.length ? [{ base: '', rules: ignore().add(options.excludes) }] : []
 
   const visit = async (dir: string, chain: Rule[]): Promise<void> => {
-    if (truncated) return
     options.signal?.throwIfAborted()
     const items = await fs.readdir(path.join(root, dir), { withFileTypes: true }).catch(() => [])
+    // Derleyicinin kendi önbellek işareti: adı `target` olmayan Rust çıktısı da böyle tanınır.
+    if (dir && items.some(i => i.name === 'CACHEDIR.TAG')) return
     if (items.some(i => i.name === '.gitignore' && i.isFile())) {
       const text = await fs.readFile(path.join(root, dir, '.gitignore'), 'utf8').catch(() => '')
       chain = [...chain, { base: dir, rules: ignore().add(text) }]
@@ -54,8 +53,7 @@ export async function walk(root: string, options: { excludes?: string[]; maxFile
     files.forEach((rel, i) => {
       const stat = stats[i]
       if (!stat || stat.nlink > 1) return
-      if (entries.length >= maxFiles) truncated = true
-      else entries.push({ path: rel, size: stat.size, mtimeMs: stat.mtimeMs })
+      entries.push({ path: rel, size: stat.size, mtimeMs: stat.mtimeMs })
     })
     for (let i = 0; i < dirs.length; i += 8) await Promise.all(dirs.slice(i, i + 8).map(d => visit(d, chain)))
   }
@@ -75,5 +73,5 @@ export async function walk(root: string, options: { excludes?: string[]; maxFile
   }
   await visit('', initial)
   entries.sort((a, b) => (a.path < b.path ? -1 : 1))
-  return { entries, secrets, truncated }
+  return { entries, secrets }
 }

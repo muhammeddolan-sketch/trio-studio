@@ -1,10 +1,12 @@
-import type { Agent, ProviderId, QuotaState, Route } from '../../shared/types/domain.ts'
+import { autoEffort, autoModel, effortSuffix, withEffort } from '../../shared/models.ts'
+import type { Agent, Effort, ModelInfo, ProviderId, QuotaState, Weight } from '../../shared/types/domain.ts'
 import { providerIds, providerNames, type Settings } from '../../shared/constants/settings.ts'
 
 export interface Choice {
   action: 'run' | 'wait' | 'none'
   provider: ProviderId
   model: string | null
+  effort: Effort
   left: number | null
   reason: string | null
   resetAt: number | null
@@ -12,10 +14,12 @@ export interface Choice {
 
 export interface PolicyInput {
   agent: Agent
-  complexity: Route['complexity']
-  /** Kullanıcının bu mesaj için seçtiği asistan ve model. */
+  weight: Weight
+  models: (id: ProviderId) => ModelInfo[]
+  /** Kullanıcının bu mesaj için seçtiği asistan, model ve efor. */
   forced?: ProviderId | null
   model?: string | null
+  effort?: Effort | null
   quotas: QuotaState[]
   settings: Settings
   usable: (id: ProviderId) => boolean
@@ -37,43 +41,45 @@ export function remaining(quota: QuotaState | undefined, model: string | null, n
 }
 
 export function choose(input: PolicyInput): Choice {
-  const { agent, settings, quotas, exclude = new Set<ProviderId>(), now = Date.now() } = input
+  const { agent, weight, settings, quotas, exclude = new Set<ProviderId>(), now = Date.now() } = input
   const first = input.forced ?? agent.provider
   const modelFor = (id: ProviderId) =>
-    (id === first && input.model) || (id === agent.provider ? agent.model : id === agent.fallbackProvider ? agent.fallbackModel : null) || settings[`providers.${id}.model`]
+    (id === first && input.model) || (id === agent.provider ? agent.model : id === agent.fallbackProvider ? agent.fallbackModel : null) || settings[`providers.${id}.${weight === 'heavy' ? 'model' : weight}`]
   const candidate = (id: ProviderId) => {
-    const model = modelFor(id)
-    return { id, model, ...remaining(quotas.find(q => q.provider === id), model, now) }
+    const models = input.models(id)
+    const chosen = modelFor(id)
+    const model = chosen || autoModel(id, weight, models)
+    const quota = remaining(quotas.find(q => q.provider === id), model, now)
+    // Kota azalınca ağır olmayan iş düşük eforla sürer.
+    const saving = !input.effort && weight === 'medium' && quota.left !== null && quota.left <= settings['quota.normal']
+    const effort = input.effort ?? (saving ? 'low' : autoEffort[weight])
+    // Antigravity'de seçilen model eforunu adında taşır; kullanıcı ayrıca efor seçmediyse o geçer.
+    const own = id === 'antigravity' && chosen && !input.effort ? effortSuffix.exec(chosen)?.[1] as Effort | undefined : undefined
+    return { id, saving: saving && !own, ...(id === 'antigravity' && !own ? withEffort(model, effort, models) : { model, effort: own ?? effort }), ...quota }
   }
   const usable = (id: ProviderId) => input.usable(id) && !(input.needsImages && id === 'antigravity')
   const others = settings['quota.switching'] ? [agent.provider, agent.fallbackProvider, ...providerIds].filter((id, i, all): id is ProviderId => !!id && id !== first && all.indexOf(id) === i) : []
   const main = candidate(first)
   const result = (c: ReturnType<typeof candidate>, action: Choice['action'], reason: string | null): Choice => ({
-    action, provider: c.id, model: c.model, left: c.left, reason, resetAt: c.resetAt
+    action, provider: c.id, model: c.model, effort: c.effort, left: c.left, reason, resetAt: c.resetAt
   })
-  const economic = (c: ReturnType<typeof candidate>) => {
-    const cheap = settings[`providers.${c.id}.economy`]
-    const low = c.left !== null && c.left <= settings['quota.normal']
-    return low && cheap && !input.model && input.complexity !== 'complex' ? { ...c, model: cheap } : c
-  }
   const alive = others.filter(id => usable(id) && !exclude.has(id)).map(candidate).filter(c => c.left !== 0)
   const better = (min: number) => alive.find(c => c.left === null || c.left > min)
 
   if (!usable(first) || exclude.has(first)) {
     const why = input.needsImages && first === 'antigravity' ? 'görsel alamıyor' : !exclude.has(first) ? 'kurulu değil veya kapalı' : main.left === 0 ? 'kotası dolu' : 'yanıt veremedi'
     const next = better(settings['quota.protect']) ?? alive[0]
-    return next ? result(economic(next), 'run', `${providerNames[first]} ${why}, ${providerNames[next.id]} ile sürüyor`)
+    return next ? result(next, 'run', `${providerNames[first]} ${why}, ${providerNames[next.id]} ile sürüyor`)
       : result(main, exclude.has(first) && main.left === 0 ? 'wait' : 'none', `${providerNames[first]} ${why}`)
   }
   if (main.left === 0) {
     const next = better(0)
-    return next ? result(economic(next), 'run', `${providerNames[first]} kotası dolu, ${providerNames[next.id]} ile sürüyor`) : result(main, 'wait', `${providerNames[first]} kotası dolu`)
+    return next ? result(next, 'run', `${providerNames[first]} kotası dolu, ${providerNames[next.id]} ile sürüyor`) : result(main, 'wait', `${providerNames[first]} kotası dolu`)
   }
   if (main.left !== null && !input.forced && main.left <= settings['quota.economy'] && agent.priority !== 'high') {
     // %10 altında korunur, %10–20 arasında yalnızca daha rahat bir seçenek varsa değişir.
     const next = better(main.left <= settings['quota.protect'] ? settings['quota.protect'] : settings['quota.economy'])
-    if (next) return result(economic(next), 'run', `${providerNames[first]} kotası az (%${Math.round(main.left)}), ${providerNames[next.id]} seçildi`)
+    if (next) return result(next, 'run', `${providerNames[first]} kotası az (%${Math.round(main.left)}), ${providerNames[next.id]} seçildi`)
   }
-  const cheap = economic(main)
-  return result(cheap, 'run', cheap.model !== main.model ? `Kota %${Math.round(main.left!)}: ekonomik model` : null)
+  return result(main, 'run', main.saving ? `Kota %${Math.round(main.left!)}: düşük efor` : null)
 }

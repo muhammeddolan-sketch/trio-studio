@@ -1,4 +1,6 @@
 import fs from 'node:fs'
+import { efforts } from '../../shared/models.ts'
+import { walk } from '../projects/walk.ts'
 import path from 'node:path'
 import { settingDefs, type SettingKey } from '../../shared/constants/settings.ts'
 import { s, type Schema } from '../../shared/schemas/schema.ts'
@@ -53,7 +55,7 @@ const teamInput = s.object({
 }) as Schema<TeamInput>
 const message = {
   text: s.string(200_000), attachments: s.array(attachment, 10), files: s.array(rel, 60), teamId: s.nullable(id), agentId: s.nullable(id),
-  provider: s.nullable(provider), model: s.nullable(s.string(100))
+  provider: s.nullable(provider), model: s.nullable(s.string(100)), effort: s.nullable(s.oneOf(...efforts))
 }
 const category = s.oneOf(...categories) as Schema<MemoryCategory>
 const stringMap: Schema<unknown> = { parse: v => v }
@@ -227,6 +229,11 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
     'agents.remove': h(withId, i => agents.remove(i.id)),
     'agents.reset': h(s.none(), () => agents.reset()),
     'teams.save': h(s.object({ id: s.nullable(id), team: teamInput }), i => agents.saveTeam(i.id, i.team)),
+    'teams.suggest': h(s.object({ projectId: id, pace: s.oneOf('fast', 'solid'), focus: s.oneOf('code', 'design') }), async ({ projectId, ...wish }) => {
+      const project = projects.get(projectId)
+      const { entries } = await walk(project.path, { excludes: project.settings.excludes })
+      return agents.suggestTeam(project, entries.map(e => e.path), wish)
+    }),
     'teams.remove': h(withId, i => agents.removeTeam(i.id)),
 
     'skills.list': h(s.object({ projectId: s.nullable(id) }), async i => skills.list(i.projectId && root(i.projectId), Object.values(await providers.plugins()).flat())),

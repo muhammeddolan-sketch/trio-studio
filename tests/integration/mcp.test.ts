@@ -176,7 +176,7 @@ describe('MCP geçidi (araç yanıtları sahte)', { concurrency: 6 }, () => {
     assert.match((await s.mcp.check(s.project, 'claude:yanki')).error!, /Açılamadı/)
     const before = s.starts().length
     const team = await s.wait(s.send('@ekip a.js dosyasını düzelt').id)
-    assert.ok(team.steps.length > 2)
+    assert.ok(team.steps.length > 1)
     assert.equal(s.engine.events(team.id).filter(e => e.type === 'warning').length, 1, 'görev başına bir kez denenir')
     assert.equal(s.starts().length, before + 1)
     await until(() => s.starts().every(x => !alive(x.pid)))

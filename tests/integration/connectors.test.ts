@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it } from 'node:test'
 import type { McpServer, ProviderId, Task } from '../../src/shared/types/domain.ts'
-import { studio } from '../studio.ts'
+import { fullTeam, studio } from '../studio.ts'
 
 const gmail = { name: 'Gmail', url: 'https://gmail.ornek/mcp', tools: { ara: true, gonder: false } }
 const takvim = { name: 'Google Takvim', url: 'https://takvim.ornek/mcp', tools: { listele: true } }
@@ -88,7 +88,7 @@ describe('Claude hesabındaki bağlantılar (araç ve hesap yanıtları sahte)',
 
   it('adı geçen bağlantı işi Claude\'a taşır; seçilen asistan değişmez', async () => {
     const s = await ready({ Gmail: 'read' })
-    const plan = (provider: ProviderId | null) => s.engine.preview(s.project.id, { text: 'Gmail\'e taslak yaz', attachments: [], files: [], teamId: null, agentId: null, provider, model: null, skip: [] }).steps.map(x => [x.agentName, x.provider, x.note])
+    const plan = (provider: ProviderId | null) => s.engine.preview(s.project.id, { text: 'Gmail\'e taslak yaz', attachments: [], files: [], teamId: null, agentId: null, provider, model: null, effort: null, skip: [] }).steps.map(x => [x.agentName, x.provider, x.note])
     assert.deepEqual(plan(null), [['Backend Geliştirici', 'claude', 'Gmail yalnız Claude\'da bağlı']])
     assert.deepEqual(plan('codex'), [['Backend Geliştirici', 'codex', null]])
     const end = await s.wait(s.send('Gmail\'e bakıp taslak yaz [hesap:Gmail/ara:{}]').id)
@@ -106,6 +106,7 @@ describe('Claude hesabındaki bağlantılar (araç ve hesap yanıtları sahte)',
   it('oturumu kapanan bağlantı görevi durdurmaz, görevde bir kez bildirilir', async () => {
     const s = await ready({ Gmail: 'ask' }, { quota: { codex: { h: 0 }, antigravity: { h: 0 } } })
     fs.writeFileSync(path.join(s.dir, 'durum.json'), JSON.stringify({ connectors: [{ ...gmail, status: 'needs-auth' }] }))
+    fullTeam(s.agents)
     const task = await s.wait(s.send('@ekip a.js dosyasını düzelt [yaz:a.js=2]').id, 'succeeded', 'failed', 'approval')
     assert.ok(s.calls().filter(c => c.provider === 'claude' && c.args.includes('--input-format')).length > 1)
     assert.deepEqual(s.warnings(task).filter(t => /Gmail/.test(String(t))), ['Gmail bağlanamadı: Claude hesabında yeniden oturum istiyor.'])

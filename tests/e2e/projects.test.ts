@@ -29,6 +29,23 @@ test('karşılama adımları Hesaplarım sayfasını açar ve tamamlanınca tekr
   }
 })
 
+test('üst çubuktaki Ne eklendi? sürüm notlarını açar', async () => {
+  const t = await openApp()
+  try {
+    const { page } = t
+    await page.locator('.titlebar').getByRole('button', { name: 'Ne eklendi?' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Ne eklendi?' })
+    await dialog.getByRole('heading', { level: 3 }).first().waitFor()
+    if (process.env.TRIO_SHOTS) await page.screenshot({ path: path.join(process.env.TRIO_SHOTS, 'ne-eklendi.png') })
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'detached' })
+    if (process.env.TRIO_SHOTS) await page.screenshot({ path: path.join(process.env.TRIO_SHOTS, 'ust-cubuk.png') })
+    assert.deepEqual(t.errors, [])
+  } finally {
+    await t.close()
+  }
+})
+
 test('arka plan görevi etkin projeyi değiştirmeden hedef projede çalışır', async () => {
   const t = await openApp()
   try {

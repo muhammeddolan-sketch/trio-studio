@@ -68,6 +68,10 @@ export interface Message {
   files: string[]
 }
 
+/** İşin ağırlığı: modeli ve eforu belirler. */
+export type Weight = 'light' | 'medium' | 'heavy'
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh'
+
 export interface Agent {
   id: string
   slug: string
@@ -111,6 +115,7 @@ export interface RouteStep {
   stage: number
   provider?: ProviderId | null
   model?: string | null
+  weight?: Weight
   note?: string
 }
 
@@ -140,6 +145,7 @@ export interface TaskStep {
   agentName: string
   provider: ProviderId | null
   model: string | null
+  effort: Effort | null
   status: StepStatus
   text: string
   error: string | null
@@ -182,6 +188,7 @@ export interface SendInput {
   agentId: string | null
   provider: ProviderId | null
   model: string | null
+  effort: Effort | null
   skip: number[]
   priority: number
   dependsOn: string[]
@@ -191,7 +198,7 @@ export interface RoutePreview {
   route: Route
   command: string | null
   skill: string | null
-  steps: { agentId: string; agentName: string; kind: StepKind; stage: number; provider: ProviderId; model: string | null; left: number | null; note: string | null; blocked: boolean }[]
+  steps: { agentId: string; agentName: string; kind: StepKind; stage: number; provider: ProviderId; model: string | null; effort: Effort; left: number | null; note: string | null; blocked: boolean }[]
 }
 
 export type TaskEventType =
@@ -381,7 +388,6 @@ export interface IndexStatus {
   state: 'idle' | 'scanning' | 'ready' | 'error'
   files: number
   indexed: number
-  truncated: boolean
   updatedAt: number | null
   error: string | null
 }

@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it } from 'node:test'
 import { readText, writeFiles } from '../helpers.ts'
-import { studio } from '../studio.ts'
+import { fullTeam, studio } from '../studio.ts'
 
 const base = { 'src/login.js': 'eski', 'src/button.css': '.btn{}', '.env': 'ANAHTAR=1', 'package.json': '{}' }
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -66,6 +66,7 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
 
   it('ekip: aşama sırası, eşzamanlı adımlar, denetim sonrası tek düzeltme turu', async () => {
     const s = await studio(base)
+    fullTeam(s.agents)
     const task = await s.wait(s.send('@ekip butonu düzelt [duzelt] [bekle:300] [yaz:src/button.css=.btn{color:red}]').id)
     assert.equal(task.status, 'succeeded', task.error ?? '')
     const calls = s.calls()
@@ -77,6 +78,23 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
     assert.equal(calls.filter(c => c.fixing).length, 1)
     assert.equal(readText(s.root, 'src/button.css'), '.btn{color:red} düzeltildi')
     assert.equal(s.checkpoints.list(s.project.id).length, 1, 'proje bir kez yazılır')
+  })
+
+  it('ağırlığa göre model ve efor; seçilen geçer, düzeltme turu bir üste çıkar', async () => {
+    const s = await studio(base)
+    await s.providers.discover()
+    const used = async (text: string, extra = {}) => { const task = await s.wait(s.send(text, extra).id); assert.equal(task.status, 'succeeded', task.error ?? ''); return task.steps.map(x => x.effort).join() }
+    const flags = (from = -1) => { const { args } = s.calls().at(from); return [args[args.indexOf('--model') + 1], args[args.indexOf('--effort') + 1]].join(' ') }
+    assert.equal(await used('Merhaba'), 'low')
+    assert.equal(flags(), 'haiku low')
+    assert.equal(await used('src/login.js dosyasını incele'), 'medium')
+    assert.equal(flags(), 'sonnet medium')
+    assert.equal(await used('Merhaba', { provider: 'claude', model: 'opus', effort: 'xhigh' }), 'xhigh')
+    assert.equal(flags(), 'opus xhigh')
+    assert.equal(await used('@ekip butonu düzelt [duzelt] [yaz:src/button.css=x]'), 'medium,medium,high')
+    assert.ok(s.calls().at(-1).args.includes('model_reasoning_effort="high"'))
+    assert.equal(await used('@Antigravity merhaba'), 'low')
+    assert.ok(s.calls().at(-1).args.includes('--effort'), 'adında efor olmayan modele ayrıca söylenir')
   })
 
   it('kota biterse iz bırakmadan diğer asistana geçer', async () => {
@@ -100,7 +118,8 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
 
   it('eşzamanlı adımlardan biri düşünce öbürünün sonucu saklanır, arkada çalışan kalmaz', async () => {
     const s = await studio(base)
-    const team = s.agents.teams().find(t => t.name === 'Araştırma')!.id
+    const by = (key: string) => s.agents.list().find(a => a.builtinKey === key)!.id
+    const team = s.agents.saveTeam(null, { name: 'Araştırma', description: '', members: ['architect', 'docs'].map(key => ({ agentId: by(key), kind: 'research' as const, stage: 1, enabled: true })) }).id
     const { id } = s.send('oturum yapısını araştır [hata:claude:unknown] [bekle:antigravity:900] [bekle:codex:900]', { teamId: team })
     const task = await s.wait(id)
     assert.equal(task.status, 'failed')
@@ -127,6 +146,7 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
 
   it('görev sürerken kopan internet: araç ne derse desin görev duraklar, biten adımlar kalır', async () => {
     const s = await studio(base)
+    fullTeam(s.agents)
     const { id } = s.send('@ekip butonu düzelt [yaz:src/button.css=.btn{color:red}] [bekle:300]')
     while (!s.engine.get(id).steps.some(x => x.kind === 'code' && x.status === 'running')) await sleep(10)
     const done = s.engine.get(id).steps.filter(x => x.status === 'succeeded').length
@@ -336,7 +356,7 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
 
     // Belge yazıldı, denetim limitte kaldı.
     state('quota', 'review')
-    const doc = await s.wait(s.send('kurulum belgesini yaz [yaz:docs/kurulum.md=belge]', { teamId: s.agents.teams().find(t => t.name === 'Dokümantasyon')!.id }).id)
+    const doc = await s.wait(s.send('@ekip kurulum belgesini yaz [yaz:docs/kurulum.md=belge]').id)
     assert.deepEqual([doc.status, doc.steps.map(x => x.status)], ['quota', ['succeeded', 'waiting']], doc.error ?? '')
     await resumed(doc.id)
     assert.equal(readText(s.root, 'docs/kurulum.md').trim(), 'belge')
@@ -354,12 +374,14 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
   it('eşzamanlı adımlardan biri kota beklerken öbürü düşerse görev eksik adımla sürmez', async () => {
     const s = await studio(base, { claude: { h: 0 } })
     s.settings.set('quota.switching', false)
+    fullTeam(s.agents)
     const task = await s.wait(s.send('@ekip butonu düzelt [hata:antigravity:unknown]').id)
     assert.deepEqual([task.status, task.steps.slice(0, 2).map(x => x.status)], ['failed', ['waiting', 'failed']], task.note ?? '')
   })
 
   it('yarım kalan adım geri alınırken kullanıcının araya giren değişikliği ezilmez', async () => {
     const s = await studio(base)
+    fullTeam(s.agents)
     const { id } = s.send('@ekip sunucu dosyasını düzelt [yaz:src/login.js=asistan] [hata:antigravity:quota]')
     while (!s.engine.get(id).steps.some(x => x.kind === 'code' && x.status === 'succeeded')) await sleep(10)
     writeFiles(s.root, { 'src/login.js': 'kullanıcı' })
@@ -371,6 +393,7 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
 
   it('dosya açamayan asistan, önceki adımın yazdığını ve test düzenini görür', async () => {
     const s = await studio({ ...base, 'package.json': '{ "scripts": { "test": "vitest" } }' })
+    fullTeam(s.agents)
     const task = await s.wait(s.send('@ekip sunucu dosyasını düzelt [yaz:src/yepyeni.js=ilk hali]').id)
     assert.equal(task.status, 'succeeded', task.error ?? '')
     const { provider, prompt } = s.calls().find(c => c.role === 'Test Uzmanı')

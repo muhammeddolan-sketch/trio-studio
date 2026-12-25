@@ -11,6 +11,8 @@ The interface, code comments and internal docs are in Turkish. Names in the code
 ## What it does
 
 - **Picks one tool per request.** Routing uses local rules, so it costs no quota. Write `@Claude`, `@Codex` or `@Antigravity` to choose yourself, or `@ekip` to run a team.
+- **Matches the model and effort to the work.** Chat and docs use a light model, code and reviews a medium one, plans, security and large jobs a heavy one. You can change both before sending.
+- **Ready-made workers, your own team.** Build a team from the workers yourself, or let Trio suggest one from your project.
 - **Keeps tools out of your project folder.** They work on a copy that leaves out `.env` and other secret files. Trio takes the diff, checks your permission settings and writes the change. You can undo a whole task, one file, or one part of a file.
 - **Asks before running commands in your project.** A tool can only request a command. After you answer, the task goes on with the result. Checks such as tests run by themselves only if you approved them for that earlier. You can lift this for a project you trust, or make a project read-only.
 - **Uses your skills and MCP servers in all three tools.** Trio lists the ones set up in Claude Code, Codex and Antigravity, including those from Claude Code and Antigravity plugins. Pick a skill with `/name`, or let Claude and Codex choose from the ones you switch on. Trio asks before each MCP call.
@@ -64,7 +66,7 @@ Trio looks for each tool in its default install folder, in `PATH` and in npm's g
 
 ## Status
 
-Version 0.7.2, a personal project. The automated tests drive the real app, but the tool replies in them are simulated. A smaller set runs the real tools against a simulated model. It checks skills, MCP calls and running out of a limit, and that hooks and servers inside a project do not start by themselves.
+Version 0.7.3, a personal project. The automated tests drive the real app, but the tool replies in them are simulated. A smaller set runs the real tools against a simulated model. It checks skills, MCP calls and running out of a limit, and that hooks and servers inside a project do not start by themselves.
 
 With the real models, each of these has been tried once: a small edit per tool, a five-step team task that used all three, a small app written from scratch by Codex in under two minutes, and a question about an image to Claude and to Codex. Longer tasks and calls to an account service such as Gmail have not been tried.
 

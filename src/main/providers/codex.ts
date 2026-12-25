@@ -109,7 +109,7 @@ export const codex: Adapter = {
       '-c', `windows.sandbox="${config.sandbox === 'unelevated' ? 'unelevated' : 'elevated'}"`, '-c', 'approval_policy="never"',
       // Onayı Trio'nun geçidi sorar; Codex kendi onayını ararsa çağrı hiç gitmez.
       ...(req.mcp?.servers ?? []).flatMap(s => ['-c', `mcp_servers.${s.name}={url="${s.url}",bearer_token_env_var="TRIO_MCP",default_tools_approval_mode="approve",tool_timeout_sec=86400}`]),
-      ...(model ? ['-m', model] : []), ...req.images.flatMap(image => ['-i', image]), '-'
+      ...(model ? ['-m', model] : []), ...(req.effort ? ['-c', `model_reasoning_effort="${req.effort}"`] : []), ...req.images.flatMap(image => ['-i', image]), '-'
     ]
     return runDecoded(command, args, { cwd: req.cwd, input: req.prompt, signal: req.signal, timeoutMs: req.timeoutMs, ...bridged(req) }, codexDecoder(req.cwd, emit, model))
   },

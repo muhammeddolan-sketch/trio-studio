@@ -20,9 +20,9 @@ export const settingsPages: Record<SettingsPage, { label: string; icon: IconName
   providers: { label: 'Sağlayıcılar ve modeller', icon: 'link' },
   agents: { label: 'Uzmanlar', icon: 'chat' },
   teams: { label: 'Ekipler', icon: 'users' },
-  quota: { label: 'Kota yönetimi', icon: 'gauge', prefix: 'quota', intro: 'Kalan kota bu eşiklerin altına indikçe Trio önce ekonomik modele, sonra yedek araca yönelir. Bitince bekler.', fields: [
+  quota: { label: 'Kota yönetimi', icon: 'gauge', prefix: 'quota', intro: 'Kalan kota bu eşiklerin altına indikçe Trio önce eforu düşürür, sonra yedek araca yönelir. Bitince bekler.', fields: [
     { key: 'quota.switching', label: 'Gerektiğinde yedek araca geç', hint: 'Her geçiş görevde bildirilir', type: 'switch' },
-    { key: 'quota.normal', label: 'Normal kullanım eşiği', hint: 'Altında ekonomik model', type: 'number', min: 1, max: 100, unit: '%' },
+    { key: 'quota.normal', label: 'Normal kullanım eşiği', hint: 'Altında normal işler düşük eforla', type: 'number', min: 1, max: 100, unit: '%' },
     { key: 'quota.economy', label: 'Alternatif eşiği', hint: 'Altında yedek araca öncelik', type: 'number', min: 1, max: 100, unit: '%' },
     { key: 'quota.protect', label: 'Koruma eşiği', hint: 'Altında mümkünse hiç kullanma', type: 'number', min: 1, max: 100, unit: '%' },
     { key: 'quota.refreshMinutes', label: 'Yenileme aralığı', type: 'number', min: 1, max: 120, unit: 'dk' }] },

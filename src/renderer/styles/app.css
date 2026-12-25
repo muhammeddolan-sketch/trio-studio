@@ -1,6 +1,10 @@
 .shell { height: 100%; display: flex; flex-direction: column; min-width: 0 }
 .titlebar { height: var(--bar); flex: none; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 14px; width: env(titlebar-area-width, 100%); -webkit-app-region: drag; min-width: 0 }
 .titlebar button { -webkit-app-region: no-drag }
+.whats-new { flex: none; color: var(--violet); white-space: nowrap } .whats-new:hover { text-decoration: underline; text-underline-offset: 3px }
+/* Geniş pencerede tam orta; darda düğmelere binmesin diye boşluğun ortası. */
+@media (min-width: 1060px) { .whats-new { position: absolute; left: 50vw; transform: translateX(-50%) } .title-project { max-width: calc(50vw - 200px) } }
+.release + .release { margin-top: 18px } .release h3 { display: flex; align-items: baseline; gap: 8px; font-weight: 600; color: var(--violet) } .release ul { display: grid; gap: 4px; margin-top: 6px; padding-left: 18px; list-style: disc; color: var(--dim); user-select: text }
 .brand-name { margin-left: 4px; letter-spacing: -.2px; white-space: nowrap } .title-project { color: var(--faint); margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
 .pill { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: 7px; color: var(--dim); font-variant-numeric: tabular-nums; flex: none; white-space: nowrap }
 .pill:hover { background: var(--control); color: var(--ink) } .pill b { color: var(--lime) } .pill.low, .pill.low b { color: var(--peach) }
@@ -132,7 +136,8 @@ aside.right.over { position: absolute; inset: 0 0 0 auto; width: min(320px, 90%)
   .wide-only { display: none } .dialog-body { padding-inline: 14px }
 }
 @media (max-width: 460px) { .brand-name, .who-label, .title-project { display: none } .pages .icon { display: none } .compose-box .model { display: none } .setting { gap: 6px } .setting .select { min-width: 90px } .preview .pane-bar { padding-inline: 4px; gap: 2px } .address { min-width: 48px } }
-@media (max-width: 330px) { .pages span { display: none } .pages .icon { display: block } .titlebar { padding-left: 8px } .titlebar .grow { flex: 0 } .titlebar > .icon { display: none } .diff-layout header { flex-wrap: wrap } }
+@media (max-width: 520px) { .brand-name { display: none } }
+@media (max-width: 330px) { .pages span { display: none } .pages .icon { display: block } .titlebar { padding-left: 8px } .titlebar .grow { flex: 0 } .titlebar > .icon, .whats-new { display: none } .diff-layout header { flex-wrap: wrap } }
 @media (max-height: 460px) {
   .chat-inner { gap: 12px } .composer { padding-bottom: 6px; gap: 4px } .compose-box { padding: 6px; gap: 3px; border-radius: 12px } .chips { max-height: 28px } .route { max-height: 26px } .start p { display: none } .start { padding: 6px 0 } .start h1, .welcome h1 { font-size: 22px } aside { overflow: auto } .side-chats, .side-files { flex: 0 0 auto; min-height: 150px } .side-files.closed { min-height: 0 } .welcome { padding: 12px } .welcome > div { gap: 10px } .dialog-body { gap: 8px }
   .diff-layout { flex: none } .diff-layout > nav { max-height: 62px } .diff { flex: none; height: 180px } .commit .field { min-height: 0; height: 32px; padding-block: 5px }

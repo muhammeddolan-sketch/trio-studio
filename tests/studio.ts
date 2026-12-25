@@ -14,6 +14,13 @@ import { Skills } from '../src/main/skills/skills.ts'
 import type { SendInput, Task, TaskStatus } from '../src/shared/types/domain.ts'
 import { closers, core } from './helpers.ts'
 
+/** Aynı aşamada iki uzman, sonra kod, sonra iki denetçi: aşamaları ve eşzamanlılığı sınayan testlerin ekibi. */
+export function fullTeam(agents: Agents) {
+  const members = ([['manager', 'plan', 1], ['design', 'design', 1], ['frontend', 'code', 2], ['review', 'review', 3], ['test', 'test', 3]] as const)
+    .map(([key, kind, stage]) => ({ agentId: agents.list().find(a => a.builtinKey === key)!.id, kind, stage, enabled: true }))
+  return agents.saveTeam(null, { name: 'Beşli', description: '', members })
+}
+
 export const fakeCli = fileURLToPath(new URL('./fakes/cli.mjs', import.meta.url))
 
 /** Gerçek çekirdek, sahte araçlar: kuyruk, kopya, izin ve yazma yolu gerçektir. */
@@ -47,7 +54,7 @@ export async function studio(files: Record<string, string | Buffer> = {}, quota:
   let n = 0
   const send = (text: string, extra: Partial<SendInput> = {}) => engine.send({
     id: `mesaj-${++n}`, conversationId: extra.conversationId ?? c.conversations.create(c.project.id).id, text, attachments: [], files: [], excluded: [],
-    teamId: null, agentId: null, provider: null, model: null, skip: [], priority: 0, dependsOn: [], ...extra
+    teamId: null, agentId: null, provider: null, model: null, effort: null, skip: [], priority: 0, dependsOn: [], ...extra
   })
   const wait = async (id: string, ...status: TaskStatus[]) => {
     const wanted = status.length ? status : (['succeeded', 'failed', 'cancelled', 'approval', 'quota', 'paused', 'recovery'] as TaskStatus[])

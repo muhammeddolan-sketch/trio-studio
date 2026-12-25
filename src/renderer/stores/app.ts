@@ -1,5 +1,5 @@
 import type { Settings, SettingKey } from '../../shared/constants/settings.ts'
-import type { Agent, AppEvent, Approval, Attachment, Checkpoint, Conversation, IndexStatus, Message, ProcessInfo, Project, ProviderId, ProviderInfo, QuotaState, Task, TaskEvent, Team } from '../../shared/types/domain.ts'
+import type { Effort, Agent, AppEvent, Approval, Attachment, Checkpoint, Conversation, IndexStatus, Message, ProcessInfo, Project, ProviderId, ProviderInfo, QuotaState, Task, TaskEvent, Team } from '../../shared/types/domain.ts'
 import { attempt, confirm, prompt, toast } from '../components/ui.tsx'
 import { call, dropFiles, onEvent } from '../lib/api.ts'
 import { activeStatuses, dateTime } from '../lib/format.ts'
@@ -16,16 +16,17 @@ export interface Draft {
   agentId: string | null
   provider: ProviderId | null
   model: string | null
+  effort: Effort | null
   skip: number[]
 }
-export const emptyDraft: Draft = { text: '', files: [], excluded: [], attachments: [], teamId: null, agentId: null, provider: null, model: null, skip: [] }
+export const emptyDraft: Draft = { text: '', files: [], excluded: [], attachments: [], teamId: null, agentId: null, provider: null, model: null, effort: null, skip: [] }
 
 export type SettingsPage =
   | 'accounts'
   | 'general' | 'appearance' | 'providers' | 'agents' | 'teams' | 'quota' | 'memory' | 'index' | 'permissions' | 'skills' | 'mcp' | 'tasks' | 'editor' | 'terminal' | 'obsidian' | 'shortcuts' | 'notifications' | 'storage' | 'about'
 export type View =
   | { kind: 'settings'; page: SettingsPage } | { kind: 'palette'; mode: 'commands' | 'files' } | { kind: 'projects' } | { kind: 'project' }
-  | { kind: 'change'; checkpointId: string; fileId?: number } | { kind: 'git' } | { kind: 'vault' } | null
+  | { kind: 'change'; checkpointId: string; fileId?: number } | { kind: 'git' } | { kind: 'vault' } | { kind: 'changelog' } | null
 export type Page = 'left' | 'main' | 'right' | 'bottom'
 
 interface State {
@@ -253,8 +254,8 @@ export async function send() {
   sending = false
   if (!task) return
   // Uzman ve model seçimi sohbette kalır; dosyalar ve ekler yalnız bu göreve aitti.
-  const { teamId, agentId, provider, model } = draft
-  set(s => ({ drafts: { ...s.drafts, [conversationId]: { ...emptyDraft, teamId, agentId, provider, model } } }))
+  const { teamId, agentId, provider, model, effort } = draft
+  set(s => ({ drafts: { ...s.drafts, [conversationId]: { ...emptyDraft, teamId, agentId, provider, model, effort } } }))
 }
 async function undoLast() {
   const { checkpoints, tasks, conversationId } = get()

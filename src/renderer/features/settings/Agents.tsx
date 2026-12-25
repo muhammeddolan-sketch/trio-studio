@@ -14,7 +14,7 @@ const kinds = (Object.keys(kindNames) as StepKind[]).map(value => ({ value, labe
 const blank: AgentInput = { name: '', icon: 'tool', color: 'slate', description: '', provider: 'claude', model: null, fallbackProvider: null, fallbackModel: null, kind: 'code', instructions: '', canWrite: false, priority: 'normal', enabled: true, projectIds: null }
 
 async function reset() {
-  if (await confirm({ title: 'Hazır uzman ve ekipler sıfırlansın mı?', text: 'Hazır olanlar ilk haline döner. Kendi eklediklerin kalır.', action: 'Sıfırla' })) await attempt(() => call('agents.reset'), 'Hazır uzman ve ekipler geri yüklendi')
+  if (await confirm({ title: 'Hazır uzmanlar sıfırlansın mı?', text: 'Hazır olanlar ilk haline döner. Kendi eklediklerin kalır.', action: 'Sıfırla' })) await attempt(() => call('agents.reset'), 'Hazır uzmanlar geri yüklendi')
 }
 
 export function AgentsPage() {
@@ -67,12 +67,22 @@ function AgentForm({ agent, onClose }: { agent: Agent | null; onClose: () => voi
 export function TeamsPage() {
   const teams = app.use(s => s.teams)
   const agents = app.use(s => s.agents)
+  const projectId = app.use(s => s.projectId)
+  const [wish, setWish] = useState<{ pace: 'fast' | 'solid'; focus: 'code' | 'design' }>({ pace: 'fast', focus: 'code' })
+  const suggest = () => attempt(async () => setEditing({ id: null, team: await call('teams.suggest', { projectId: projectId!, ...wish }) }))
   const [editing, setEditing] = useState<{ id: string | null; team: Pick<Team, 'name' | 'description' | 'members'> } | null>(null)
   if (editing) return <TeamForm {...editing} onClose={() => setEditing(null)} />
   const open = (t: Team, copy = false) => setEditing({ id: copy ? null : t.id, team: { name: copy ? `${t.name} (kopya)` : t.name, description: t.description, members: t.members } })
   const remove = async (t: Team) => { if (await confirm({ title: `"${t.name}" ekibi silinsin mi?`, text: 'Uzmanlar silinmez.', action: 'Sil', danger: true })) await attempt(() => call('teams.remove', { id: t.id })) }
   return <>
-    <div className="inline"><Button icon="plus" onClick={() => setEditing({ id: null, team: { name: '', description: '', members: [] } })}>Yeni ekip</Button><Button look="ghost" onClick={reset}>Hazır olanlara dön</Button></div>
+    <p className="faint">Ekibini uzmanlardan kendin kur veya projene göre önerileni düzenle. Ekibin yokken @ekip ve büyük işler, işe yetecek en küçük ekiple yapılır.</p>
+    <section className="provider">
+      <header><b className="grow">Benim için kur</b></header>
+      <div className="setting"><span>Önceliğin</span><Select label="Önceliğin" value={wish.pace} onChange={pace => setWish({ ...wish, pace })} options={[{ value: 'fast', label: 'Hız', hint: 'Az uzman' }, { value: 'solid', label: 'Sağlamlık', hint: 'Plan ve test de var' }]} /></div>
+      <div className="setting"><span>Ağırlık</span><Select label="Ağırlık" value={wish.focus} onChange={focus => setWish({ ...wish, focus })} options={[{ value: 'code', label: 'Kod' }, { value: 'design', label: 'Tasarım' }]} /></div>
+      <div className="inline end"><Button look="primary" disabled={!projectId} onClick={suggest}>Ekip öner</Button></div>
+    </section>
+    <div className="inline"><Button icon="plus" onClick={() => setEditing({ id: null, team: { name: '', description: '', members: [] } })}>Kendin kur</Button></div>
     {teams.map(t => <div key={t.id} className="row agent-row"><button type="button" className="row-main" onClick={() => open(t)}><Icon name="users" /><span className="grow">{t.name}<small>{t.members.filter(m => m.enabled).map(m => agents.find(a => a.id === m.agentId)?.name).filter(Boolean).join(', ')}</small></span></button>
       <IconButton icon="more" label={`${t.name}: işlemler`} onClick={e => openMenu(e.currentTarget, [{ label: 'Düzenle', icon: 'edit', run: () => open(t) }, { label: 'Kopyala', icon: 'copy', run: () => open(t, true) }, 'sep', { label: 'Sil', icon: 'trash', danger: true, run: () => void remove(t) }])} /></div>)}
   </>

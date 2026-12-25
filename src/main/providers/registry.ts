@@ -77,6 +77,7 @@ export class Providers {
   }
 
   usable(id: ProviderId) { return this.#settings.get(`providers.${id}.enabled`) && !!this.command(id) }
+  models(id: ProviderId) { return this.#models.get(id) ?? [] }
   hasFiles(id: ProviderId) { return adapters[id].files }
   async servers(id: ProviderId, home: string, project: string | null) { return adapters[id].servers(this.command(id), home, project, (await this.plugins())[id]) }
   /** Araca sormak 1-2 saniye sürüyor. Yanıt saklanır; açılış ve "yeniden tara" tazeler. */
@@ -101,7 +102,7 @@ export class Providers {
       const command = this.command(id)
       return {
         id, name: providerNames[id], installed: !!command, enabled: this.#settings.get(`providers.${id}.enabled`),
-        path: command && (command.prefix[0] ?? command.file), version: this.#versions.get(id) ?? null, models: this.#models.get(id) ?? [], files: adapters[id].files
+        path: command && (command.prefix[0] ?? command.file), version: this.#versions.get(id) ?? null, models: this.models(id), files: adapters[id].files
       }
     })
   }

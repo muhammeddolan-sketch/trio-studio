@@ -4,6 +4,7 @@ import path from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { locate } from '../../src/main/providers/registry.ts'
+import { efforts } from '../../src/shared/models.ts'
 import { closers, tempDir, writeFiles } from '../helpers.ts'
 import { studio } from '../studio.ts'
 import { fakeModel, toolNames, type Reply } from './model.ts'
@@ -43,6 +44,19 @@ for (const { id, linked } of [{ id: 'claude', linked: false }, { id: 'claude', l
     if (id === 'antigravity') return [() => ({ tool: 'call_mcp_tool', input: { ServerName: 'yanki', ToolName: tool, Arguments: input } })]
     return [tools => (tools.some(t => t.startsWith('mcp__yanki') && t.endsWith(tool)) ? { group: 'mcp__yanki', tool, input } : { text: `araç sunulmadı: ${tools}` })]
   }
+
+  it('araç bütün efor seviyelerini kabul eder', async () => {
+    const s = await open({ 'a.js': 'let x = 1' })
+    for (const effort of efforts) {
+      const task = await s.wait(s.run('a.js dosyasını açıkla', { effort }))
+      assert.deepEqual([task.status, task.steps[0]!.effort], ['succeeded', effort], task.error ?? '')
+    }
+    const light = { claude: 'haiku', codex: 'gpt-6-luna', antigravity: 'gemini-4-hydrogen-low' }[id]
+    const task = await s.wait(s.run('a.js dosyasını açıkla', { model: light, effort: 'low' }))
+    assert.equal(task.status, 'succeeded', task.error ?? '')
+    const sent = s.model.seen.slice(0, 4).map(x => /"effort":\s*"(\w+)"/.exec(JSON.stringify(x))?.[1])
+    if (id === 'codex') assert.deepEqual(sent, [...efforts])
+  })
 
   it('projedeki kanca ve MCP dosyaları kendiliğinden çalışmaz', async () => {
     const marks = tempDir()

@@ -1,4 +1,4 @@
-import type { Agent, ProviderId, Route, RouteStep, StepKind, Team } from '../../shared/types/domain.ts'
+import type { Agent, ProviderId, Route, RouteStep, StepKind, Team, Weight } from '../../shared/types/domain.ts'
 import { providerIds } from '../../shared/constants/settings.ts'
 import { fold, stem, words } from '../../shared/text.ts'
 
@@ -42,9 +42,11 @@ const rx = {
   limit: /\b(baska|diger|obur|oteki|kalan\p{L}*|gerisi\p{L}*|disinda|haric\p{L}*)\b[^.,;:\n]*\b(degistirme|dokunma)\b/gu,
   polite: /\b\p{L}+[aeiu]r mi(sin|siniz|yiz)\b/u,
   question: /\b(nasil|nedir|neden|nicin|niye|hangi|nerede|nereye|kim|kac|ne zaman|ne ise|ne yap\p{L}*|acikla\p{L}*|anlat\p{L}*|ozetle\p{L}*|farki? ne|what|why|how|where|which|explain)\b|\bm[iu](dir|yim)?\s*\?|\?\s*$/u,
-  change: /\b(duzelt|degistir|ekle|olustur|kaldir|guncelle|uygula|gelistir|iyilestir|refactor|refaktor|donustur|yenile|implement|entegre|ayarla(?!r)|hizala|buyut|kucult|temizle|sadelestir|hizlandir|tamamla|fix|add|change|create|update|remove|rename|build|write|convert|replace|move)\p{L}*|\b(yaz|yap|sil|tasi|kur|bagla|cevir|cikar|koy)(sana|in|iver|alim)?\b/u,
+  change: /\b(duzelt|degistir|ekle|olustur|kaldir|guncelle|uygula|gelistir|iyilestir|refactor|refaktor|donustur|yenile|implement|entegre|ayarla(?!r)|hizala|buyut|kucult|temizle|sadelestir|hizlandir|tamamla|fix|add|change|create|update|remove|rename|build|write|convert|replace|move)\p{L}*|\b(yaz|yap|sil|tasi|kur|bagla|cevir|cikar|koy)(sana|in|iver|alim)?\b|\p{L}+m[ae]y[ae] basla(yin|yalim|sana|yabilirsin)?\b|\bbasla(yin|yalim|sana|yabilirsin)?(?=\s*([.,!]|$))/u,
   /** Emir kipinde biten istek: "… ekle.", "… yap ve". "Ekle düğmesi", "ekleme sayfası" ve "ekleme yapma" emir değildir. */
-  order: /\b(duzelt|degistir|ekle|olustur|kaldir|guncelle|uygula|gelistir|iyilestir|donustur|yenile|ayarla|hizala|buyut|kucult|temizle|sadelestir|hizlandir|tamamla|yaz|yap|sil|tasi|kur|bagla|cevir|cikar|koy)(in|yin|iver|sana|alim|elim|yelim)?(?=\s*([,.;:!)]|$|ve\b|sonra\b|lutfen\b))|^(please )?(fix|add|change|create|update|remove|rename|build|write|convert|replace|move|implement|refactor)\b/u,
+  order: /\b(duzelt|degistir|ekle|olustur|kaldir|guncelle|uygula|gelistir|iyilestir|donustur|yenile|ayarla|hizala|buyut|kucult|temizle|sadelestir|hizlandir|tamamla|yaz|yap|sil|tasi|kur|bagla|cevir|cikar|koy)(in|yin|iver|sana|alim|elim|yelim)?(?=\s*([,.;:!)]|$|ve\b|sonra\b|lutfen\b))|^(please )?(fix|add|change|create|update|remove|rename|build|write|convert|replace|move|implement|refactor)\b|\p{L}+m[ae]y[ae] basla(yin|yalim|sana|yabilirsin)?\b|\bbasla(yin|yalim|sana|yabilirsin)?(?=\s*([.,!]|$))/u,
+  /** Konusu önceki mesajda olan onay: "devam et", "tamam bunları yapmaya başla sırayla". */
+  resume: /^((tamam|olur|evet|hadi|peki|onayliyorum)[,.]?\s+)*(devam\s+et|((bunlari|hepsini|sirayla|simdi)\s+)*((yapmaya|uygulamaya)\s+)?basla(\s+sirayla)?|((bunlari|hepsini|sirayla)\s+)+(yap|uygula))[.!]*$/u,
   plan: /\b(plan\p{L}*|yol haritasi|adimlara bol\p{L}*|mimari\p{L}*|roadmap)\b/u,
   design: /\b(tasarla|tasarim\p{L}*|redesign|ui oneri\p{L}*|ux)\b/u,
   review: /\b(incele\p{L}*|denetle\p{L}*|gozden gecir\p{L}*|kontrol et\p{L}*|(hata\p{L}*|bug\p{L}*)( var mi)? bul\p{L}*|review|audit)\b/u,
@@ -101,7 +103,7 @@ export function routeMessage(raw: string, options: RouteOptions): RouteResult {
   const parsed = parseInput(raw, options.agents, options.skills)
   const t = fold(parsed.text)
   const resume = !parsed.command && !parsed.agents.length && !parsed.team && !options.agentId && !options.teamId
-    && /^(?:(?:tamam|onayliyorum),?\s+)?devam\s+et[.!]*$/.test(t.trim())
+    && rx.resume.test(t.trim())
   const previousId = resume ? options.lastDeveloper?.() : undefined
   const previous = previousId && options.agents.find(a => a.id === previousId && a.canWrite && a.enabled)
   const polite = rx.polite.test(t)
@@ -157,11 +159,34 @@ export function routeMessage(raw: string, options: RouteOptions): RouteResult {
     const merged = { ...base, write: false, ...route }
     const [only, more] = merged.steps
     if (linked && only && !more && !only.provider) merged.steps = [{ ...only, provider: 'claude', note: `${linked} yalnız Claude'da bağlı` }]
+    merged.steps = merged.steps.map(s => ({ ...s, weight: weigh(s) }))
     const write = !readOnly && merged.steps.some(s => writes(s, options.agents))
     return { parsed, route: { ...merged, write, project: merged.project || merged.steps.some(s => s.kind !== 'chat') } }
   }
-  const team = options.teamId ? options.teams.find(x => x.id === options.teamId)
-    : parsed.team || (complete && intent === 'code' && !parsed.providers.length) ? options.teams.find(x => x.builtinKey === (complete ? 'full' : 'standard')) : undefined
+  /** Kısa yazılmış zor iş hafif sayılmasın: kod hiçbir zaman hafif değildir, plan ve güvenlik hep ağırdır. */
+  const weigh = (s: RouteStep): Weight => {
+    const big = complexity === 'complex'
+    if (s.kind === 'plan') return 'heavy'
+    if (s.kind === 'chat' || s.kind === 'doc') return big && parsed.command !== 'summary' ? 'medium' : 'light'
+    return big || rx.security.test(t) || options.agents.find(a => a.id === s.agentId)?.builtinKey === 'security' ? 'heavy' : 'medium'
+  }
+  const crowd = parsed.team || (complete && intent === 'code' && !parsed.providers.length)
+  // Kullanıcının bu işi yapabilen ekibi varsa o çalışır; yoksa işe yetecek en küçük ekip kurulur.
+  const able = (x: Team) => x.members.some(m => m.enabled && m.kind === intent && options.agents.some(a => a.id === m.agentId && (intent !== 'code' || a.canWrite)))
+  const team = options.teamId ? options.teams.find(x => x.id === options.teamId) : crowd ? options.teams.find(able) : undefined
+  const crew = () => {
+    const both = complete && rx.frontend.test(t) === rx.backend.test(t)
+    const stages: Partial<Record<StepKind, [Agent | undefined, StepKind][][]>> = {
+      code: [complete ? [[byKey('manager'), 'plan']] : [], ...(both ? [byKey('backend'), byKey('frontend')] : [developer()]).map(a => [[a, 'code']] as [Agent | undefined, StepKind][]), [[byKey('review'), 'review']]],
+      plan: [[[byKey('manager'), 'plan'], [byKey('architect'), 'plan']]],
+      review: [[[expert, 'review'], [byKey(special === 'security' ? 'review' : 'security'), 'review']]],
+      design: [[[byKey('design'), 'design']], [[byKey('frontend'), 'review']]],
+      test: [[[expert, 'test']], [[byKey('review'), 'review']]],
+      doc: [[[expert, 'doc']], [[byKey('review'), 'review']]]
+    }
+    return (stages[intent] ?? [[[byKey('architect'), 'research'], [byKey('docs'), 'research']]]).map(s => s.filter(([a]) => a)).filter(s => s.length)
+      .flatMap((s, i) => s.map(([a, kind]): RouteStep => ({ agentId: a!.id, kind, stage: i + 1 })))
+  }
 
   if (parsed.agents.length) {
     return done({
@@ -174,11 +199,11 @@ export function routeMessage(raw: string, options: RouteOptions): RouteResult {
     if (agent) return done({ teamId: null, reason: 'Seçtiğin uzman', steps: [{ agentId: agent.id, kind: intent === 'code' && agent.canWrite ? 'code' : agent.kind, stage: 1, provider: parsed.providers[0] ?? null }] })
   }
   if (team) {
-    const steps = team.members.filter(m => m.enabled && options.agents.some(a => a.id === m.agentId)).map((m): RouteStep => {
-      const swap = m.kind === 'code' && ['standard', 'quick', 'bugfix', 'refactor'].includes(team.builtinKey ?? '') ? developer() : undefined
-      return { agentId: swap?.id ?? m.agentId, kind: m.kind, stage: m.stage }
-    })
+    const steps = team.members.filter(m => m.enabled && options.agents.some(a => a.id === m.agentId)).map((m): RouteStep => ({ agentId: m.agentId, kind: m.kind, stage: m.stage }))
     if (steps.length) return done({ teamId: team.id, reason: options.teamId ? `${team.name} ekibi seçili` : `${team.name} ekibi`, steps, project: true })
+  } else if (crowd) {
+    const steps = crew()
+    if (steps.length) return done({ teamId: null, reason: 'İşe göre kurulan ekip', steps, project: true })
   }
   if (parsed.providers.length > 1) {
     // Aynı dosyaya iki yazar girmesin: ilki yapar, diğeri denetler. Soru ise ikisi de ayrı yanıtlar.

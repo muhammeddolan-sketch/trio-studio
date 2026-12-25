@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { providerIds, providerNames } from '../../../shared/constants/settings.ts'
-import type { ProviderId, RoutePreview, SelectedFile } from '../../../shared/types/domain.ts'
+import { effortNames, efforts } from '../../../shared/models.ts'
+import type { Effort, ProviderId, RoutePreview, SelectedFile } from '../../../shared/types/domain.ts'
 import { Brand, FileIcon, Icon, ProviderMark, type IconName } from '../../components/icons.tsx'
 import { attempt, Button, Dialog, IconButton, Select, Textarea, toast, type Option } from '../../components/ui.tsx'
 import { useDebounced, useQuery } from '../../hooks/use.ts'
@@ -59,8 +60,8 @@ export function Composer({ mode }: { mode: Mode }) {
   const conversationId = app.use(s => s.conversationId)
 
   // ── Kim çalışacak, hangi dosyalar gidecek ──
-  const { text, files, excluded, attachments, teamId, agentId, provider, model } = draft
-  const request = useDebounced(JSON.stringify({ text, files, excluded, attachments, teamId, agentId, provider, model }), 300)
+  const { text, files, excluded, attachments, teamId, agentId, provider, model, effort } = draft
+  const request = useDebounced(JSON.stringify({ text, files, excluded, attachments, teamId, agentId, provider, model, effort }), 300)
   useEffect(() => {
     const { excluded, ...input } = JSON.parse(request)
     if (!input.text.trim() || blocked || /^\/(clear|undo|memory)(\s|$)/.test(input.text.trim())) { setPlan(null); return }
@@ -134,7 +135,8 @@ export function Composer({ mode }: { mode: Mode }) {
     editDraft({ agentId: value[0] === 'a' ? id : null, teamId: value[0] === 't' ? id : null, provider: value[0] === 'p' ? id as ProviderId : null, model: null, skip: [] })
   }
   const steps = plan?.route.steps ?? []
-  const modelOf = provider ?? (agentId ? agents.find(a => a.id === agentId)?.provider : null)
+  const single = steps.length === 1 ? steps[0]! : null
+  const modelOf = provider ?? (agentId ? agents.find(a => a.id === agentId)?.provider : single?.provider)
   const models = providers.find(p => p.id === modelOf)?.models ?? []
   const suggested = (plan?.files ?? []).filter(f => !files.includes(f.path) && !excluded.includes(f.path))
   const team = steps.length > 1
@@ -158,7 +160,7 @@ export function Composer({ mode }: { mode: Mode }) {
     {steps.length > 0 && <div className="route" aria-label="Çalışacak uzmanlar">
       {plan!.route.skill && <span className="chip" data-tip="Bu görevde kullanılacak skill"><Icon name="book" size={12} />{plan!.route.skill}</span>}
       {steps.map((s, i) => { const off = draft.skip.includes(i); return <button key={i} type="button" className="chip" data-off={off || undefined} aria-pressed={team ? !off : undefined} disabled={!team}
-        data-tip={[kindNames[s.kind], providerNames[s.provider] + (s.model ? ` ${s.model}` : ''), s.left !== null ? `%${Math.round(s.left)} kota` : '', s.note, team ? (off ? 'Eklemek için tıkla' : 'Atlamak için tıkla') : ''].filter(Boolean).join(' · ')} onClick={() => flip(i)}>
+        data-tip={[kindNames[s.kind], providerNames[s.provider] + (s.model ? ` ${s.model}` : ''), `${effortNames[s.effort]} efor`, s.left !== null ? `%${Math.round(s.left)} kota` : '', s.note, team ? (off ? 'Eklemek için tıkla' : 'Atlamak için tıkla') : ''].filter(Boolean).join(' · ')} onClick={() => flip(i)}>
         <ProviderMark id={s.provider} />{s.agentName}{s.blocked && <Icon name="alert" size={12} />}</button> })}
       {!team && steps[0]!.note && <small>{steps[0]!.note}</small>}
     </div>}
@@ -180,7 +182,8 @@ export function Composer({ mode }: { mode: Mode }) {
         <IconButton icon="server" label="Ollama ile yerel soru" onClick={() => setLocal(true)} />
         <input ref={picker} type="file" multiple hidden onChange={e => { void attachDropped([...e.target.files!]); e.target.value = '' }} />
         <Select label="Kim çalışsın" className="who" value={who} options={whoOptions} onChange={choose} />
-        {modelOf && models.length > 0 && <Select label="Model" className="model" value={model} onChange={v => editDraft({ model: v })} options={[{ value: null as string | null, label: 'Varsayılan model' }, ...models.map(m => ({ value: m.id, label: m.name, hint: m.group }))]} />}
+        {modelOf && models.length > 0 && <Select label="Model" className="model" value={model} onChange={v => editDraft({ model: v, ...(v && !agentId ? { provider: modelOf, teamId: null } : {}) })} options={[{ value: null as string | null, label: single && !model ? `Otomatik: ${models.find(m => m.id === single.model)?.name ?? single.model ?? 'aracın modeli'}` : 'Otomatik model' }, ...models.map(m => ({ value: m.id, label: m.name, hint: m.group }))]} />}
+        <Select label="Efor" className="model" value={effort} onChange={v => editDraft({ effort: v })} options={[{ value: null as Effort | null, label: single && !effort ? `Otomatik efor: ${effortNames[single.effort].toLocaleLowerCase('tr')}` : 'Otomatik efor', hint: 'İşin ağırlığına göre' }, ...efforts.map(e => ({ value: e as Effort | null, label: `${effortNames[e]} efor` }))]} />
         <span className="grow" />
         {running && !ready ? <IconButton icon="stop" className="send stop" label="Durdur" onClick={() => attempt(() => call('tasks.cancel', { id: running.id }))} />
           : <IconButton icon="send" className="send" label={running ? 'Sıraya ekle' : 'Gönder'} disabled={!ready} onClick={() => void send()} />}

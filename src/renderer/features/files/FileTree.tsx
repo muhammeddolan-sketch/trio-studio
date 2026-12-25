@@ -91,7 +91,7 @@ export function FileTree({ projectId }: { projectId: string }) {
     {!rows.length && <p className="faint pad">{text ? 'Eşleşen dosya yok' : dirs[''] ? 'Klasör boş' : 'Okunuyor'}</p>}
     <div className="tree-foot">
       {selected.length > 0 ? <><button type="button" className="link" aria-pressed={onlySelected} onClick={() => setOnlySelected(!onlySelected)}>{onlySelected ? 'Tüm dosyalar' : `${selected.length} seçili`}</button><button type="button" className="link" onClick={() => editDraft({ files: [] })}>Temizle</button></>
-        : <span>{index?.state === 'scanning' ? 'Dizin güncelleniyor' : index?.state === 'error' ? `Dizin hatası: ${index.error}` : `${index?.files ?? 0} dosya${index?.truncated ? ' (sınıra ulaşıldı)' : ''}`}</span>}
+        : <span>{index?.state === 'scanning' ? 'Dizin güncelleniyor' : index?.state === 'error' ? `Dizin hatası: ${index.error}` : `${index?.files ?? 0} dosya`}</span>}
     </div>
   </div>
 }

@@ -160,7 +160,7 @@ export const claude: Adapter = {
       '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
       '--permission-prompts', linked ? 'host' : 'none', '--permission-mode', req.access === 'write' ? 'acceptEdits' : linked ? 'default' : 'dontAsk',
       // ToolSearch olmadan bütün MCP araçlarının tanımı her isteğe eklenir: yalnız Gmail 30 bin token.
-      ...(req.model ? ['--model', req.model] : []), '--tools', [tools, (linked || servers.length) && 'ToolSearch'].filter(Boolean).join(',')
+      ...(req.model ? ['--model', req.model] : []), ...(req.effort ? ['--effort', req.effort] : []), '--tools', [tools, (linked || servers.length) && 'ToolSearch'].filter(Boolean).join(',')
     ]
     const { env, paused } = bridged(req)
     const decoder = claudeDecoder(req.cwd, emit)

@@ -33,7 +33,8 @@ export const defaultAgents: Seed[] = [
 ]
 
 type Member = [key: string, kind: StepKind, stage: number]
-export const defaultTeams: { key: string; name: string; description: string; members: Member[] }[] = [
+/** 0.7.2'ye kadar gelen hazır ekipler. Yalnız kullanıcının değiştirmediklerini tanıyıp kaldırmak için durur. */
+export const retiredTeams: { key: string; name: string; description: string; members: Member[] }[] = [
   { key: 'standard', name: 'Standart', description: 'Plan, tasarım önerisi, geliştirme ve denetim', members: [['manager', 'plan', 1], ['design', 'design', 1], ['frontend', 'code', 2], ['review', 'review', 3], ['test', 'test', 3]] },
   { key: 'quick', name: 'Hızlı', description: 'Tek geliştirici ve kısa denetim', members: [['frontend', 'code', 1], ['review', 'review', 2]] },
   { key: 'frontend', name: 'Frontend', description: 'Arayüz geliştirme', members: [['design', 'design', 1], ['frontend', 'code', 2], ['review', 'review', 3]] },

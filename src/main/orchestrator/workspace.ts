@@ -43,10 +43,9 @@ export class Workspace {
   /** Kopyayı projenin şu anki haline getirir; yalnız değişen dosyalara dokunur. */
   async sync(signal?: AbortSignal) {
     const root = this.#project.path
-    const { entries, secrets, truncated } = await walk(root, { excludes: this.#project.settings.excludes, signal })
+    const { entries, secrets } = await walk(root, { excludes: this.#project.settings.excludes, signal })
     const files: Manifest['files'] = {}
     this.skipped = secrets.map(p => ({ path: p, reason: 'gizli' }))
-    if (truncated) this.skipped.push({ path: '…', reason: '20.000 dosya sınırı' })
     await inBatches(entries.filter(e => e.size <= maxCopy && !heavy.test(e.path)), 24, async entry => {
       const target = path.join(this.dir, entry.path)
       const old = this.#manifest.files[entry.path]

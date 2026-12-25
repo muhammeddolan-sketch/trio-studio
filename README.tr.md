@@ -9,6 +9,8 @@ Claude Code, OpenAI Codex ve Google Antigravity'yi tek sohbette toplayan Windows
 ## Ne yapar
 
 - **Her istek için tek araç seçer.** Seçimi yerel kurallarla yapar, kota harcamaz. Kendin seçmek için `@Claude`, `@Codex` veya `@Antigravity`, ekip çalıştırmak için `@ekip` yaz.
+- **Model ve eforu işin ağırlığına göre seçer.** Sohbet ve belge hafif, kod ve inceleme orta; plan, güvenlik ve büyük işler ağır modelle yapılır. Göndermeden önce ikisini de değiştirebilirsin.
+- **İşçiler hazır, ekip senin.** Ekibini uzmanlardan kendin kurarsın veya Trio projene göre önerir.
 - **Araçları proje klasörüne sokmaz.** Araçlar, `.env` ve benzeri gizli dosyaların bulunmadığı bir kopyada çalışır. Trio farkı alır, izin ayarlarına bakar ve değişikliği yazar. Bütün görevi, tek dosyayı veya dosyanın bir parçasını geri alabilirsin.
 - **Projende komut çalıştırmadan önce sorar.** Araç yalnızca komut isteyebilir. Yanıtından sonra görev, komutun sonucuyla devam eder. Test gibi denetimler, ancak önceden onayladıysan kendiliğinden çalışır. Güvendiğin projede bu soruyu kaldırabilir, istediğin projeyi salt okunur yapabilirsin.
 - **Skill'lerini ve MCP sunucularını üç araçta da kullanır.** Claude Code, Codex ve Antigravity'de kurulu olanları listeler; Claude Code ve Antigravity eklentilerinden gelenler de içindedir. Skill'i `/ad` ile seçersin veya açtıkların arasından Claude ve Codex seçer. Trio her MCP çağrısından önce sorar.
@@ -62,7 +64,7 @@ Trio araçları kendi kurulum klasörlerinde, `PATH` içinde ve npm'in genel kla
 
 ## Durum
 
-Sürüm 0.7.2, kişisel bir proje. Otomatik testler gerçek uygulamayı kullanır, ama araç yanıtları benzetilmiştir. Daha küçük bir test grubu gerçek araçları benzetilmiş modelle çalıştırır. Skill'leri, MCP çağrılarını, limitin dolmasını ve projedeki kanca ve sunucuların kendiliğinden çalışmadığını sınar.
+Sürüm 0.7.3, kişisel bir proje. Otomatik testler gerçek uygulamayı kullanır, ama araç yanıtları benzetilmiştir. Daha küçük bir test grubu gerçek araçları benzetilmiş modelle çalıştırır. Skill'leri, MCP çağrılarını, limitin dolmasını ve projedeki kanca ve sunucuların kendiliğinden çalışmadığını sınar.
 
 Gerçek modellerle şunlar birer kez denendi: her araçla küçük bir değişiklik, üç aracın birlikte çalıştığı beş adımlı ekip görevi, Codex'in iki dakikadan kısa sürede sıfırdan yazdığı küçük bir uygulama, Claude'a ve Codex'e görsel sorma. Daha uzun görevler ve Gmail gibi bir hesap hizmetinin çağrılması denenmedi.
 

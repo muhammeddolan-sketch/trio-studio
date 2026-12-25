@@ -110,4 +110,10 @@ CREATE TABLE obsidian_sync(
   status TEXT NOT NULL, error TEXT, created_at INTEGER NOT NULL, written_at INTEGER,
   UNIQUE(project_id, content_hash));
 `
+}, {
+  version: 2,
+  sql: `
+ALTER TABLE task_steps ADD COLUMN effort TEXT;
+UPDATE settings SET key=replace(key, '.economy', '.medium') WHERE key LIKE 'providers.%.economy';
+`
 }]

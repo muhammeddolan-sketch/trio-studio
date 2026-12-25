@@ -60,7 +60,7 @@ export class Indexer {
   }
 
   status(projectId: string): IndexStatus {
-    return this.#status.get(projectId) ?? { projectId, state: 'idle', files: 0, indexed: 0, truncated: false, updatedAt: null, error: null }
+    return this.#status.get(projectId) ?? { projectId, state: 'idle', files: 0, indexed: 0, updatedAt: null, error: null }
   }
   #set(status: IndexStatus) {
     this.#status.set(status.projectId, status)
@@ -79,8 +79,8 @@ export class Indexer {
         this.#again.delete(projectId)
         this.#set({ ...this.status(projectId), state: 'scanning', error: null })
         try {
-          const { files, indexed, truncated } = await this.#job({ file: this.#file(projectId), root: project.path, excludes: project.settings.excludes, maxFileKb: this.#settings.get('index.maxFileKb') })
-          this.#set({ projectId, state: 'ready', files, indexed, truncated, updatedAt: Date.now(), error: null })
+          const { files, indexed } = await this.#job({ file: this.#file(projectId), root: project.path, excludes: project.settings.excludes, maxFileKb: this.#settings.get('index.maxFileKb') })
+          this.#set({ projectId, state: 'ready', files, indexed, updatedAt: Date.now(), error: null })
         } catch (error) { this.#set({ ...this.status(projectId), state: 'error', error: (error as Error).message }) }
       } while (!this.#closed && this.#again.has(projectId))
     })().finally(() => this.#running.delete(projectId))

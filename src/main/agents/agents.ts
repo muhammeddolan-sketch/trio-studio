@@ -2,7 +2,8 @@ import type { Agent, Team, TeamMember } from '../../shared/types/domain.ts'
 import { fold } from '../../shared/text.ts'
 import { newId, parse, type Db } from '../database/db.ts'
 import type { Bus } from '../services/bus.ts'
-import { defaultAgents, defaultTeams } from './defaults.ts'
+import { defaultAgents, retiredTeams } from './defaults.ts'
+import { suggestTeam, type TeamWish } from './suggest.ts'
 
 export type AgentInput = Omit<Agent, 'id' | 'slug' | 'builtinKey' | 'sort'>
 export type TeamInput = Pick<Team, 'name' | 'description' | 'members'>
@@ -17,6 +18,7 @@ export class Agents {
     this.#db = db
     this.#bus = bus
     if (!this.#db.get('SELECT 1 FROM agents')) this.#seed()
+    this.#retireTeams()
   }
 
   #row = (a: AgentInput) => ({
@@ -38,13 +40,22 @@ export class Agents {
         if (existing) this.#db.update('agents', existing.id, { ...row, sort })
         else this.#db.insert('agents', { id: newId(), slug: this.#uniqueSlug(slug), ...row, builtin_key: key, sort })
       })
-      const ids = new Map(this.#db.all<{ id: string; builtin_key: string }>('SELECT id,builtin_key FROM agents WHERE builtin_key IS NOT NULL').map(a => [a.builtin_key, a.id]))
-      defaultTeams.forEach((team, sort) => {
-        let id = this.#db.get<{ id: string }>('SELECT id FROM teams WHERE builtin_key=?', team.key)?.id
-        if (id) this.#db.update('teams', id, { name: team.name, description: team.description, sort })
-        else this.#db.insert('teams', { id: id = newId(), name: team.name, description: team.description, builtin_key: team.key, sort })
-        this.#members(id, team.members.map(([key, kind, stage]) => ({ agentId: ids.get(key)!, kind, stage, enabled: true })))
-      })
+    })
+  }
+
+  /** Dokunulmamış hazır ekip kalkar, kullanıcının değiştirdiği onun ekibi olarak kalır. */
+  #retireTeams() {
+    const ready = this.teams().filter(t => t.builtinKey)
+    if (!ready.length) return
+    const keys = new Map(this.list().map(a => [a.id, a.builtinKey]))
+    this.#db.tx(() => {
+      for (const t of ready) {
+        const old = retiredTeams.find(x => x.key === t.builtinKey)
+        const same = old && old.name === t.name && old.description === t.description
+          && JSON.stringify(old.members) === JSON.stringify(t.members.map(m => [keys.get(m.agentId), m.kind, m.stage, ...(m.enabled ? [] : [false])]))
+        if (same) this.#db.run('DELETE FROM teams WHERE id=?', t.id)
+        else this.#db.update('teams', t.id, { builtin_key: null })
+      }
     })
   }
 
@@ -121,12 +132,16 @@ export class Agents {
     this.#changed()
     return this.team(teamId)
   }
+  suggestTeam(project: { id: string; name: string }, files: string[], wish: TeamWish) {
+    const used = this.#db.all<{ agent_id: string; n: number }>("SELECT s.agent_id, count(*) n FROM task_steps s JOIN tasks t ON t.id=s.task_id WHERE t.project_id=? AND s.status='succeeded' GROUP BY 1", project.id)
+    return suggestTeam({ ...wish, project: project.name, files, agents: this.available(project.id), used: new Map(used.map(r => [r.agent_id, r.n])) })
+  }
   removeTeam(id: string) {
     this.#db.run('DELETE FROM teams WHERE id=?', this.team(id).id)
     this.#changed()
   }
 
-  /** Hazır uzman ve ekipleri ilk haline getirir; kullanıcının ekledikleri kalır. */
+  /** Hazır uzmanları ilk haline getirir; kullanıcının ekledikleri kalır. */
   reset() {
     this.#seed()
     this.#changed()

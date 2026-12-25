@@ -25,6 +25,8 @@ export function Titlebar({ mode }: { mode: Mode }) {
     <Brand /><b className="brand-name">Trio Studio</b>
     {project && <span className="title-project" title={project.path}>{project.name}</span>}
     <span className="grow" />
+    <button type="button" className="whats-new" onClick={() => show({ kind: 'changelog' })}>Ne eklendi?</button>
+    <span className="grow" />
     {active > 0 && project && <button type="button" className="pill" onClick={() => { app.set({ rightTab: 'tasks' }); if (mode === 'wide' ? !layout.rightOpen : mode === 'mid' ? !overlay : true) toggle('right', mode) }}>{busy ? <span className="spinner" /> : <span className="dot warn" />}{active}<span className="wide-only"> görev</span></button>}
     <button type="button" className={`pill${low !== null && low <= 20 ? ' low' : ''}`} aria-label={`Limitler, en düşük kalan ${low === null ? 'bilinmiyor' : `yüzde ${low}`}`} data-tip="Kalan limitler" onClick={e => openPopover(e.currentTarget, <QuotaDetails />, { width: 340, label: 'Kalan limitler' })}>
       <Icon name="gauge" size={15} /><b>{low === null ? '–' : `%${low}`}</b></button>

@@ -2,7 +2,7 @@
 
 Değerlerin tek kaynağı `src/renderer/styles/tokens.css`. Karar değişirse iki dosya birlikte güncellenir.
 
-- **Kimlik:** üç eğik çizgi. Şeftali Claude, limon Codex, gök Antigravity. Bu üç renk yalnız araçları ve durumu anlatır, süs değildir. Birincil eylem limon.
+- **Kimlik:** üç eğik çizgi. Şeftali Claude, limon Codex, gök Antigravity. Bu üç renk yalnız araçları ve durumu anlatır, süs değildir. Birincil eylem limon. Üst çubuktaki "Ne eklendi?" yazısı mor.
 - **Yüzey:** v0.2'nin koyu tonları. Bölgeler çizgiyle değil ton farkıyla ayrılır: zemin, panel, yükseltilmiş, üzerine gelinmiş. Kart içinde kart yok.
 - **Yazı:** Segoe UI Variable, kod Cascadia Code. 13 px arayüz, 14 px sohbet. Georgia yalnız karşılama başlığında.
 - **Boşluk:** 4'ün katları. Köşe: 6 küçük, 9 denetim, 14 yüzey.

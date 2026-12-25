@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { effortNames } from '../../../shared/models.ts'
 import { providerNames } from '../../../shared/constants/settings.ts'
 import type { Approval, CheckpointFile, Checkpoint, Task, TaskEvent, TaskStep } from '../../../shared/types/domain.ts'
 import { FileIcon, Icon, ProviderMark, type IconName } from '../../components/icons.tsx'
@@ -67,7 +68,7 @@ function Step({ step, text, events, now, team, live }: { step: TaskStep; text: s
     <div className="step-head">
       {step.status === 'running' ? <span className="spinner" /> : <Icon name={icon} size={13} />}
       <b>{step.agentName}</b><small>{kindNames[step.kind]}</small>
-      {step.provider && <small><ProviderMark id={step.provider} />{providerNames[step.provider]}{step.model && ` ${step.model}`}</small>}
+      {step.provider && <small><ProviderMark id={step.provider} />{providerNames[step.provider]}{step.model && ` ${step.model}`}{step.effort && ` · ${effortNames[step.effort].toLocaleLowerCase('tr')} efor`}</small>}
       {step.startedAt && <small>{duration((step.finishedAt ?? now) - step.startedAt)}</small>}
       {!!tokens && <small title={`Girdi ${step.usage!.input}, önbellek ${step.usage!.cached}, çıktı ${step.usage!.output}`}>{tokens.toLocaleString('tr-TR')} token</small>}
       {team && text && step.status !== 'running' && <button type="button" className="link" onClick={() => setShown(!shown)}>{shown ? 'Gizle' : 'Yanıtı göster'}</button>}

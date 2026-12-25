@@ -1,0 +1,41 @@
+/** Yeni sürüm en üste eklenir; ilk kayıt package.json sürümüyle aynı olmalı (tests/unit/changelog.test.ts). */
+export const releases: { version: string; date: string; items: string[] }[] = [
+  { version: '0.7.3', date: '25 Aralık 2026', items: [
+    'Model işin ağırlığına göre seçilir: sohbet ve belge hafif, kod orta, plan ve güvenlik ağır modelle yapılır.',
+    'Efor ayarı: Otomatik\'te işin ağırlığına göre seçilir, istersen yazma alanından değiştirirsin.',
+    'Hazır ekipler kalktı. Ekibini kendin kurarsın veya Trio projene göre önerir. Değiştirdiğin ekipler durur.',
+    '@ekip ve büyük işler, ekibin yoksa işe yetecek en küçük ekiple yapılır.',
+    'Üst çubukta "Ne eklendi?" düğmesi.',
+    '20.000 dosya sınırı kalktı, derleme önbellekleri atlanır.',
+    'Düzeltildi: "bunları yapmaya başla" gibi onaylar sohbet sayılıyor, iş başlamıyordu.'
+  ] },
+  { version: '0.7.2', date: '25 Aralık 2026', items: [
+    'Otomatik güncelleme: yeni sürüm açılışta iner, uygulamayı kapatınca kurulur.',
+    'Komutu onaylayınca veya reddedince görev sonuçla devam eder.',
+    '"Devam et" yazınca iş, sohbette son geliştirmeyi yapan uzmana gider.',
+    'Proje yetkileri: salt okunur, özel ve komutlara tam izin.',
+    'Başka projeye arka planda görev, görev önceliği ve onay bekleyenlerin listesi.',
+    'Git ekranında dal açma, dal değiştirme ve pull.',
+    'Karşılama adımları, Hesaplarım sayfası ve Ollama ile yerel soru.',
+    'Düzeltildi: arka planda açılıp küçültülen pencerede Windows bildirimi gelmiyordu.',
+    'Düzeltildi: %200 ölçekte en küçük pencerede yazma alanı sohbeti sıkıştırıyordu.'
+  ] },
+  { version: '0.7.1', date: '25 Aralık 2026', items: [
+    'Düzeltildi: asistan bazı isteklerde dosyalara bakamadığını söylüyordu.',
+    '"Hataları bul" isteği artık Kod Denetçisi\'ne gider.'
+  ] },
+  { version: '0.7.0', date: '25 Aralık 2026', items: [
+    'Kod düzenleyici: sekmeler, bul ve değiştir, eski sürümle karşılaştırma.',
+    'Yerel siteyi masaüstü, tablet ve telefon boyutunda önizleme.',
+    'Git ekranı: değişiklikleri inceleme, commit, çakışma çözme ve onaylı push.',
+    'İsteğe bağlı Obsidian notları.',
+    'Görev sürerken limit dolarsa görev düşmez, bekler.',
+    'Düzeltildi: yeniden denenen adım, o sırada değiştirdiğin dosyayı sormadan ezebiliyordu.'
+  ] },
+  { version: '0.6.0', date: '25 Aralık 2026', items: [
+    'Windows kurulum dosyası ve uygulama simgesi.',
+    'İnternet kesilince görev duraklar, biten adımlar korunur.',
+    'Veritabanı bozulursa son yedek açılır ve ne olduğu söylenir.'
+  ] },
+  { version: '0.5.0', date: '25 Aralık 2026', items: ['Skill\'ler ve MCP sunucuları üç araçta da kullanılabilir.'] }
+]

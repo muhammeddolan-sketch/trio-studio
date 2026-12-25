@@ -1,5 +1,5 @@
 import type { Writable } from 'node:stream'
-import type { McpConnector, ModelInfo, ProviderId, QuotaRow, ToolAction, Usage } from '../../shared/types/domain.ts'
+import type { Effort, McpConnector, ModelInfo, ProviderId, QuotaRow, ToolAction, Usage } from '../../shared/types/domain.ts'
 import type { ServerDefinition } from '../mcp/definition.ts'
 
 export type Access = 'none' | 'read' | 'write'
@@ -27,6 +27,7 @@ export interface RunRequest {
   cwd: string
   access: Access
   model: string | null
+  effort: Effort | null
   images: string[]
   signal: AbortSignal
   timeoutMs: number

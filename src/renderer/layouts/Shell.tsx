@@ -5,6 +5,7 @@ import { Loading } from '../components/ui.tsx'
 import { BottomPanel } from '../features/bottom/BottomPanel.tsx'
 import { ChangeDialog } from '../features/changes/ChangeDialog.tsx'
 import { GitDialog } from '../features/git/GitDialog.tsx'
+import { ChangelogDialog } from '../features/changelog/ChangelogDialog.tsx'
 import { Chat } from '../features/chat/Chat.tsx'
 import { Palette } from '../features/palette/Palette.tsx'
 import { Preview } from '../features/preview/Preview.tsx'
@@ -145,6 +146,7 @@ function Views() {
     case 'project': return <ProjectDialog />
     case 'git': return <GitDialog />
     case 'vault': return <VaultDialog />
+    case 'changelog': return <ChangelogDialog />
     case 'change': return <ChangeDialog checkpointId={view.checkpointId} fileId={view.fileId} />
     default: return null
   }

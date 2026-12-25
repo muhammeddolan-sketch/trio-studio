@@ -1,4 +1,5 @@
 import { useState, type KeyboardEvent } from 'react'
+import { autoModel } from '../../../shared/models.ts'
 import { providerIds, providerNames, type Settings } from '../../../shared/constants/settings.ts'
 import type { McpConnector, McpServer, ProviderId } from '../../../shared/types/domain.ts'
 import { Icon, ProviderMark } from '../../components/icons.tsx'
@@ -70,20 +71,22 @@ function ProvidersPage() {
   const scan = async () => { setBusy(true); await attempt(async () => { await call('providers.discover') }); setBusy(false) }
   return <>
     <p className="faint">Trio, bilgisayarında kurulu resmi araçları ve onların açık oturumunu kullanır. Oturum bilgisi okunmaz.</p>
+    <p className="faint">Sohbet ve belge hafif, kod, test ve inceleme orta; plan, güvenlik ve büyük işler ağır sayılır. Model ve efor buna göre seçilir.</p>
     {providerIds.map(id => { const p = providers.find(x => x.id === id); return p && <section key={id} className="provider">
       <header><ProviderMark id={id} /><b>{p.name}</b><small className="grow">{p.installed ? p.version ?? 'kurulu' : <>bulunamadı · <button type="button" className="link" onClick={() => attempt(() => call('app.external', { url: guides[id] }))}>Nasıl kurulur</button></>}</small><Switch label={`${p.name} kullanılsın`} checked={settings[`providers.${id}.enabled`]} onChange={v => saveSetting(`providers.${id}.enabled`, v)} /></header>
-      <ModelRow id={id} kind="model" label="Varsayılan model" /><ModelRow id={id} kind="economy" label="Ekonomik model" /><PathRow id={id} found={p.path} />
+      <ModelRow id={id} kind="light" label="Hafif işler" /><ModelRow id={id} kind="medium" label="Orta işler" /><ModelRow id={id} kind="model" label="Ağır işler" /><PathRow id={id} found={p.path} />
     </section> })}
     <FieldRow field={{ key: 'providers.apiKeys', label: 'Ortamdaki API anahtarlarını kullan', hint: 'Kapalıyken istek açık oturumundan yürür. Açarsan kullanım API hesabına yazılabilir', type: 'switch' }} />
     <Button icon="refresh" busy={busy} onClick={scan}>Araçları yeniden tara</Button>
   </>
 }
-function ModelRow({ id, kind, label }: { id: ProviderId; kind: 'model' | 'economy'; label: string }) {
+function ModelRow({ id, kind, label }: { id: ProviderId; kind: 'model' | 'medium' | 'light'; label: string }) {
   const models = app.use(s => s.providers).find(p => p.id === id)?.models ?? []
   const value = app.use(s => s.settings[`providers.${id}.${kind}`])
+  const auto = autoModel(id, kind === 'model' ? 'heavy' : kind, models)
   const known = !value || models.some(m => m.id === value)
   return <div className="setting"><span>{label}</span><Select label={label} value={value} disabled={!models.length && !value} onChange={v => saveSetting(`providers.${id}.${kind}`, v)}
-    options={[{ value: null as string | null, label: kind === 'model' ? 'Aracın kendi ayarı' : 'Yok' }, ...(known ? [] : [{ value, label: value! }]), ...models.map(m => ({ value: m.id, label: m.name, hint: m.group }))]} /></div>
+    options={[{ value: null as string | null, label: auto ? `Otomatik: ${models.find(m => m.id === auto)!.name.replace(/ \([^)]*\)$/, '')}` : 'Aracın kendi ayarı' }, ...(known ? [] : [{ value, label: value! }]), ...models.map(m => ({ value: m.id, label: m.name, hint: m.group }))]} /></div>
 }
 function PathRow({ id, found }: { id: ProviderId; found: string | null }) {
   const saved = app.use(s => s.settings[`providers.${id}.path`])

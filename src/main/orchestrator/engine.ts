@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import type { ActionKind, Approval, Attachment, Checkpoint, CheckpointFile, Project, ProviderId, Route, RoutePreview, SelectedFile, SendInput, Skill, StepKind, Task, TaskEvent, TaskEventType, TaskStatus, TaskStep } from '../../shared/types/domain.ts'
+import type { ActionKind, Approval, Attachment, Checkpoint, CheckpointFile, Project, ProviderId, Route, RoutePreview, SelectedFile, SendInput, Skill, StepKind, Task, TaskEvent, TaskEventType, TaskStatus, TaskStep, Effort, RouteStep } from '../../shared/types/domain.ts'
 import { providerNames } from '../../shared/constants/settings.ts'
 import { clip, oneLine } from '../../shared/text.ts'
 import type { Agents } from '../agents/agents.ts'
@@ -59,6 +59,7 @@ interface Options {
   excluded: string[]
   provider: ProviderId | null
   model: string | null
+  effort?: Effort | null
   /** Yarım kalan işin dosyaları çalışma kopyasında duruyor. */
   kept: boolean
   rounds: number
@@ -124,7 +125,7 @@ export class Engine {
 
   #step = (r: any): TaskStep => ({
     id: r.id, taskId: r.task_id, position: r.position, stage: r.stage, kind: r.kind, agentId: r.agent_id, agentName: r.agent_name,
-    provider: r.provider, model: r.model, status: r.status, text: r.text, error: r.error, startedAt: r.started_at, finishedAt: r.finished_at, usage: parse(r.usage, null)
+    provider: r.provider, model: r.model, effort: r.effort, status: r.status, text: r.text, error: r.error, startedAt: r.started_at, finishedAt: r.finished_at, usage: parse(r.usage, null)
   })
   #task = (r: any): Task => ({
     id: r.id, projectId: r.project_id, conversationId: r.conversation_id, messageId: r.message_id, replyId: r.reply_id, title: r.title, prompt: r.prompt,
@@ -195,12 +196,20 @@ export class Engine {
     return { parsed, route: { ...route, steps, write: writable && route.write && steps.some(s => writes(s, agents)) } }
   }
 
-  #choose(agentId: string, route: Route, options: Pick<Options, 'provider' | 'model' | 'attachments'>, step: { provider?: ProviderId | null; model?: string | null }, exclude?: Set<ProviderId>) {
+  #choose(agentId: string, options: Pick<Options, 'provider' | 'model' | 'effort' | 'attachments'>, step: Pick<RouteStep, 'provider' | 'model' | 'weight'>, exclude?: Set<ProviderId>) {
     const agent = this.#d.agents.get(agentId)
     return choose({
-      agent, complexity: route.complexity, forced: step.provider ?? options.provider, model: step.model ?? options.model, quotas: this.#d.providers.quotas(), settings: this.#d.settings.all(),
+      agent, weight: step.weight ?? 'medium', models: id => this.#d.providers.models(id), effort: options.effort, forced: step.provider ?? options.provider, model: step.model ?? options.model, quotas: this.#d.providers.quotas(), settings: this.#d.settings.all(),
       usable: id => this.#d.providers.usable(id), exclude, needsImages: options.attachments.some(a => a.kind === 'image')
     })
+  }
+
+  /** Rotada olmayan adım, yazan uzmanın devamıdır. Düzeltme turu ise ilk deneme yetmediği için bir üst ağırlıkta çalışır. */
+  #planned(task: Task, step: TaskStep): Pick<RouteStep, 'provider' | 'model' | 'weight'> {
+    const planned = task.route.steps[step.position]
+    if (planned) return planned
+    const weight = (task.route.steps.findLast(s => writing.includes(s.kind)) ?? task.route.steps.findLast(s => s.kind === step.kind))?.weight ?? 'medium'
+    return { weight: !this.#options(task.id).rounds ? weight : weight === 'light' ? 'medium' : 'heavy' }
   }
 
   preview(projectId: string, input: Omit<SendInput, 'id' | 'conversationId' | 'priority' | 'dependsOn' | 'excluded'> & { conversationId?: string | null }): RoutePreview {
@@ -208,10 +217,10 @@ export class Engine {
     return {
       route, command: parsed.command, skill: parsed.skill,
       steps: route.steps.map(step => {
-        const choice = this.#choose(step.agentId, route, input, step)
+        const choice = this.#choose(step.agentId, input, step)
         return {
           agentId: step.agentId, agentName: this.#d.agents.get(step.agentId).name, kind: step.kind, stage: step.stage,
-          provider: choice.provider, model: choice.model, left: choice.left, note: choice.reason ?? step.note ?? null, blocked: choice.action !== 'run'
+          provider: choice.provider, model: choice.model, effort: choice.effort, left: choice.left, note: choice.reason ?? step.note ?? null, blocked: choice.action !== 'run'
         }
       })
     }
@@ -234,7 +243,7 @@ export class Engine {
     const agents = new Map(this.#d.agents.list().map(a => [a.id, a]))
     const options: Options = {
       text: text || 'Ekteki dosyayı incele.', command: parsed.command, skill: parsed.skill, attachments: input.attachments, files: input.files, excluded: input.excluded,
-      provider: input.provider, model: input.model, kept: false, rounds: 0, verifyLater: false
+      provider: input.provider, model: input.model, effort: input.effort, kept: false, rounds: 0, verifyLater: false
     }
     db.tx(() => {
       const first = agents.get(route.steps[0]!.agentId)!
@@ -284,7 +293,7 @@ export class Engine {
     const options = old ? this.#options(old.id) : null
     return this.send({
       id: messageId, conversationId, text, attachments: options?.attachments ?? this.#d.conversations.message(messageId).attachments, files: options?.files ?? [], excluded: options?.excluded ?? [],
-      teamId: old?.route.teamId ?? null, agentId: null, provider: options?.provider ?? null, model: options?.model ?? null, skip: [], priority: old?.priority ?? 0, dependsOn: []
+      teamId: old?.route.teamId ?? null, agentId: null, provider: options?.provider ?? null, model: options?.model ?? null, effort: options?.effort ?? null, skip: [], priority: old?.priority ?? 0, dependsOn: []
     }, { messageId, ...existing })
   }
 
@@ -317,9 +326,8 @@ export class Engine {
     for (const { id } of this.#d.db.all<{ id: string }>("SELECT id FROM tasks WHERE status='quota'")) {
       const task = this.get(id)
       const next = task.steps.find(s => s.status === 'waiting')
-      const route = task.route.steps[next?.position ?? 0]
       const options = this.#options(id)
-      if (next && (options.notBefore ?? 0) <= Date.now() && this.#choose(next.agentId, task.route, options, route ?? {}).action === 'run') this.#set(id, { status: 'queued', note: null })
+      if (next && (options.notBefore ?? 0) <= Date.now() && this.#choose(next.agentId, options, this.#planned(task, next)).action === 'run') this.#set(id, { status: 'queued', note: null })
     }
     this.#schedule()
   }
@@ -545,7 +553,7 @@ export class Engine {
     let limited: ProviderId | null = null
     for (;;) {
       if (abort.signal.aborted) throw new ProviderError('cancelled', 'İptal edildi.')
-      const choice = this.#choose(step.agentId, task.route, options, routeStep ?? {}, exclude)
+      const choice = this.#choose(step.agentId, options, this.#planned(task, step), exclude)
       if (choice.action === 'wait' || (choice.action === 'none' && limited)) {
         this.#setStep(task.id, step.id, { status: 'waiting', started_at: null, error: null })
         // Araç "doldu" derken gösterge birkaç yüzde kalmış diyebilir; aynı araca art arda gidilmesin.
@@ -563,7 +571,7 @@ export class Engine {
       let mcp: Bridge | null = null
       const release = await this.#turn(provider, abort.signal, () => this.#event(task.id, 'stage', { text: `${providerNames[provider]} sırası bekleniyor` }, step.id))
       try {
-        this.#setStep(task.id, step.id, { status: 'running', provider, model: choice.model, started_at: Date.now(), text: '', error: null })
+        this.#setStep(task.id, step.id, { status: 'running', provider, model: choice.model, effort: choice.effort, started_at: Date.now(), text: '', error: null })
         // Kendi dosya aracı olmayan asistan kopyada açılmaz: agy, açıldığı klasördeki kancaları ve MCP sunucularını sormadan çalıştırıyor.
         const cwd = run.workspace && providers.hasFiles(provider) ? run.workspace.dir : this.#scratch(task.id, step.id)
         mcp = run.project.settings.autonomy === 'readonly' ? null : await this.#d.mcp.open({
@@ -573,7 +581,7 @@ export class Engine {
         for (const text of mcp?.failed ?? []) this.#event(task.id, 'warning', { text }, step.id)
         const prompt = await this.#prompt(run, step, provider, cwd, access, problem, mcp)
         const result = await providers.run(provider, {
-          prompt: prompt.text, cwd, access, model: choice.model, images: prompt.images, signal: abort.signal, timeoutMs: settings.get('tasks.timeoutMinutes') * 60_000, mcp
+          prompt: prompt.text, cwd, access, model: choice.model, effort: choice.effort, images: prompt.images, signal: abort.signal, timeoutMs: settings.get('tasks.timeoutMinutes') * 60_000, mcp
         }, live.emit)
         if (write && !providers.hasFiles(provider)) await this.#applyBlocks(run, step, result.text)
         this.#setStep(task.id, step.id, { status: 'succeeded', text: result.text, model: result.model ?? choice.model, usage: JSON.stringify(result.usage), finished_at: Date.now() })
