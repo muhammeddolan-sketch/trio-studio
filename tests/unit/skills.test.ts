@@ -26,11 +26,14 @@ test('skill listesi: kişisel klasör öndedir, eşitlenenler bulunur, bağlant�
   writeFiles(project, { '.claude/skills/ortak/SKILL.md': skill('projeden'), '.agents/skills/yerel/SKILL.md': skill('yerel') })
   writeFiles(dir, { 'disari/SKILL.md': skill('dışarı') })
   fs.symlinkSync(path.join(dir, 'disari'), path.join(project, '.claude/skills/kacak'), 'junction')
-  const list = new Skills(home).list(project)
+  writeFiles(dir, { 'eklenti-3/skills/belge/SKILL.md': skill('eklentiden'), 'eklenti-3/skills/grup/ic/SKILL.md': skill('iç içe'), 'eklenti-3/hooks/hooks.json': '{}' })
+  const list = new Skills(home).list(project, [{ name: 'ofis', dir: path.join(dir, 'eklenti-3') }])
   assert.deepEqual(list.map(s => [s.name, s.description, s.source, s.manual]), [
-    ['belge', 'eşitlenen', 'claude', false], ['elle', 'elle', 'codex', true], ['ortak', 'kişisel', 'claude', false], ['yerel', 'yerel', 'project', false]
+    ['belge', 'eşitlenen', 'claude', false], ['elle', 'elle', 'codex', true], ['ofis:belge', 'eklentiden', 'plugin', false], ['ofis:ic', 'iç içe', 'plugin', false],
+    ['ortak', 'kişisel', 'claude', false], ['yerel', 'yerel', 'project', false]
   ])
   assert.equal(new Skills(home).text(list[0]!), 'yönerge')
+  assert.deepEqual([list[0]!.id, list[2]!.id], [path.join(home, '.claude/skills/synced/hesap/belge'), 'ofis:belge'], 'eklenti klasörü güncellemede değişir, adı değişmez')
 })
 
 test('skill kopyasına bağlantı, gizli dosya ve paket klasörü girmez', async () => {

@@ -54,6 +54,9 @@ export interface Command {
   apiKeys?: boolean
 }
 
+/** Aracın eklentisi. Yalnız skill'leri ve MCP sunucuları okunur; kancaları, komutları ve ajanları Trio'da çalışmaz. */
+export interface Plugin { name: string; dir: string }
+
 export interface Adapter {
   readonly id: ProviderId
   /** Araç, yalıtılmış kopyadaki dosyaları kendisi okuyup yazabiliyor mu? */
@@ -62,8 +65,10 @@ export interface Adapter {
   run(command: Command, request: RunRequest, emit: (event: RunEvent) => void): Promise<RunResult>
   quota(command: Command): Promise<QuotaRow[]>
   models(command: Command): Promise<ModelInfo[]>
+  /** Kullanıcının bu araçta açık tuttuğu eklentiler. */
+  plugins?(command: Command): Promise<Plugin[]>
   /** Kullanıcının bu araçta tanımladığı MCP sunucuları. */
-  servers(command: Command | null, home: string, project: string | null): Promise<ServerDefinition[]>
+  servers(command: Command | null, home: string, project: string | null, plugins: Plugin[]): Promise<ServerDefinition[]>
 }
 
 export interface Decoder {

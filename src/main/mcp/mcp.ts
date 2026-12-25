@@ -12,6 +12,7 @@ import { mcpVerdict, type Permissions } from '../permissions/permissions.ts'
 import type { Providers } from '../providers/registry.ts'
 import { ProviderError, type Bridge, type RunEvent } from '../providers/types.ts'
 import type { SettingsService } from '../services/settings.ts'
+import { SignInNeeded, type Accounts } from './accounts.ts'
 import { Connections, type Connection } from './connections.ts'
 import { fingerprint, summarize } from './definition.ts'
 
@@ -19,6 +20,7 @@ export interface McpDeps {
   settings: SettingsService
   permissions: Permissions
   providers: Providers
+  accounts: Accounts
   /** Araçların kendi ayarlarının durduğu kullanıcı klasörü. */
   home: string
 }
@@ -47,12 +49,15 @@ const refuse = (text: string): CallToolResult => ({ isError: true, content: [{ t
  */
 export class Mcp {
   readonly #d: McpDeps
-  readonly #connections = new Connections()
+  readonly #connections: Connections
   readonly #sessions = new Map<string, Session>()
   #server: http.Server | null = null
   #port: Promise<number> | null = null
 
-  constructor(deps: McpDeps) { this.#d = deps }
+  constructor(deps: McpDeps) {
+    this.#d = deps
+    this.#connections = new Connections(deps.accounts)
+  }
 
   // ── Tanımlar ────────────────────────────────────────────────
 
@@ -83,16 +88,28 @@ export class Mcp {
     this.#d.settings.set('mcp.servers', entry ? { ...rest, [id]: entry } : rest)
   }
 
-  /** Açık sunucuya bağlanıp ne sunduğuna bakar. Kapalı sunucu denemek için bile çalıştırılmaz. */
+  /** Kapalı sunucu denemek için bile çalıştırılmaz. */
+  async #enabled(project: Project | null, id: string) {
+    const found = await this.#find(project, id)
+    if (this.#d.settings.get('mcp.servers')[id]?.hash !== found.hash) throw new Error('Önce sunucuyu aç.')
+    return found
+  }
+
+  /** Açık sunucuya bağlanıp ne sunduğuna bakar. */
   async check(project: Project | null, id: string): Promise<McpCheck> {
-    const { server, hash } = await this.#find(project, id)
-    if (this.#d.settings.get('mcp.servers')[id]?.hash !== hash) throw new Error('Önce sunucuyu aç.')
+    const { server, hash } = await this.#enabled(project, id)
+    const nothing = { tools: 0, reads: 0, tokens: 0 }
     try {
       const { tools, release } = await this.#connections.acquire(server, server.cwd ?? project?.path ?? this.#d.home)
       release()
-      return { error: null, tools: tools.length, reads: tools.filter(t => t.annotations?.readOnlyHint).length, tokens: Math.round(JSON.stringify(tools).length / 4) }
-    } catch (error) { return { error: (error as Error).message, tools: 0, reads: 0, tokens: 0 } }
+      const reads = tools.filter(t => t.annotations?.readOnlyHint).length
+      return { error: null, signIn: false, signedIn: this.#d.accounts.has(hash), tools: tools.length, reads, tokens: Math.round(JSON.stringify(tools).length / 4) }
+    } catch (error) { return { error: (error as Error).message, signIn: error instanceof SignInNeeded, signedIn: this.#d.accounts.has(hash), ...nothing } }
   }
+
+  /** Kullanıcı ayardaki düğmeye basınca tarayıcıda oturum açtırır. */
+  async login(project: Project | null, id: string, open: (url: string) => void) { return this.#connections.login((await this.#enabled(project, id)).server, open) }
+  async logout(project: Project | null, id: string) { this.#d.accounts.forget((await this.#find(project, id)).hash) }
 
   // ── Adım başına oturum ──────────────────────────────────────
 

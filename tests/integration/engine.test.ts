@@ -196,7 +196,7 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
     const s = await studio(base)
     const header = '---\ndescription: Düğme kuralları\n---\n'
     writeFiles(path.join(s.dir, 'ev'), { '.claude/skills/dugme/SKILL.md': `${header}Düğme YEŞİL olur.`, '.claude/skills/dugme/ref/renk.md': 'yeşil', '.agents/skills/oteki/SKILL.md': `${header}ÖTEKİ METİN` })
-    s.settings.set('skills.auto', s.skills.list(null).map(k => k.dir))
+    s.settings.set('skills.auto', s.skills.list(null).map(k => k.id))
     const seen: Record<string, any> = {}
     for (const provider of ['claude', 'codex', 'antigravity'] as const) {
       const task = await s.wait(s.send(`/dugme sunucu dosyasını düzelt [yaz:src/login.js=${provider}]`, { provider }).id)

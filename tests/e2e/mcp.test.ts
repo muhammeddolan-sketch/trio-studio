@@ -3,16 +3,18 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { ask, openApp, openProject, until, type TestApp } from './app.ts'
+import { oauthServer } from '../fakes/oauth.ts'
+import { ask, calls, openApp, openProject, until, type TestApp } from './app.ts'
 
 let t: TestApp
+let remote: Awaited<ReturnType<typeof oauthServer>>
 const log = () => path.join(t.dir, 'mcp.log')
 const served = () => (fs.existsSync(log()) ? fs.readFileSync(log(), 'utf8').split('\n').slice(0, -1).map(l => JSON.parse(l)).filter(l => l.tool).map(l => `${l.tool} ${l.args.metin}`) : [])
 const define = (extra: string[] = []) => {
   const home = path.join(t.dir, 'veri/ev')
   fs.mkdirSync(home, { recursive: true })
   const args = [fileURLToPath(new URL('../fakes/mcp.mjs', import.meta.url)), log()]
-  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { yanki: { command: process.execPath, args: [...args, ...extra] }, bozuk: { command: process.execPath, args: [...args, 'bozuk'] } } }))
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { yanki: { command: process.execPath, args: [...args, ...extra] }, bozuk: { command: process.execPath, args: [...args, 'bozuk'] }, uzak: { type: 'http', url: remote.url } } }))
 }
 const shot = (name: string) => process.env.TRIO_SHOTS ? t.page.screenshot({ path: path.join(process.env.TRIO_SHOTS, `mcp-${name}.png`) }) : null
 const openPage = async () => {
@@ -26,8 +28,8 @@ const choose = async (name: string, mode: string) => {
   await t.page.getByRole('menuitemradio', { name: new RegExp(`^${mode}`) }).click()
 }
 
-before(async () => { t = await openApp(); define(); await openProject(t) })
-after(async () => { await t.close() })
+before(async () => { [t, remote] = await Promise.all([openApp(), oauthServer()]); define(); await openProject(t) })
+after(async () => { remote.close(); await t.close() })
 
 test('sunucular kapalı başlar; açılınca ne sunduğu, açılamazsa nedeni görünür', async () => {
   await openPage()
@@ -68,6 +70,53 @@ test('"Bu görevde sorma" ikinci çağrıyı sormadan geçirir, ret gitmez', asy
   await page.locator('.changes.waiting', { hasText: 'yanki: oku' }).first().getByRole('button', { name: 'Reddet' }).click()
   await page.locator('.message.reply', { hasText: 'YAZILDI iki' }).waitFor()
   assert.deepEqual(served(), ['yaz elma', 'yaz bir', 'yaz iki'])
+})
+
+test('oturum isteyen sunucu düğmeyle tarayıcıdan açılır, oturum silinebilir', async () => {
+  // Gerçek tarayıcı açılmaz; adrese uygulamanın içinden gidilir.
+  await t.app.evaluate(({ shell }) => { shell.openExternal = async url => { await fetch(url) } })
+  await openPage()
+  await choose('uzak', 'Okuyanı sormadan çalıştır')
+  await row('uzak').getByText('Oturum açman gerekiyor.').waitFor()
+  assert.ok(!remote.state.seen.includes('GET /authorize'), 'oturum kendiliğinden açılmaz')
+  await shot('oturum')
+  await row('uzak').getByRole('button', { name: 'Tarayıcıda oturum aç' }).click()
+  await row('uzak').getByText(/1 araç, 1 tanesi yalnız okur/).waitFor()
+  await t.page.keyboard.press('Escape')
+  await ask(t, 'index.html dosyasını açıkla [mcp:uzak/oku:{"metin":"armut"}]')
+  await t.page.locator('.message.reply', { hasText: 'UZAKTAN armut' }).waitFor()
+  const stored = fs.readFileSync(path.join(t.dir, 'veri/veri/mcp-oturum.bin'), 'latin1')
+  assert.ok(!/erisim|yenileme|client_id/.test(stored), 'oturum dosyası şifrelidir')
+  await openPage()
+  assert.equal(await t.page.locator('.settings .setting').first().innerText().then(text => /^uzak|^yanki/.test(text)), true, 'açık sunucular üsttedir')
+  await row('uzak').getByRole('button', { name: 'Oturumu sil' }).click()
+  await row('uzak').getByText('Oturum açman gerekiyor.').waitFor()
+  await choose('uzak', 'Kapalı')
+  await t.page.keyboard.press('Escape')
+})
+
+test('eklentinin skill\'i ve sunucusu "yeniden tara"dan sonra görünür', async () => {
+  const dir = path.join(t.dir, 'eklenti')
+  fs.mkdirSync(path.join(dir, 'skills/dugme'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'skills/dugme/SKILL.md'), '---\ndescription: Düğme kuralları\n---\nEKLENTİ YÖNERGESİ')
+  fs.writeFileSync(path.join(dir, '.mcp.json'), JSON.stringify({ depo: { command: 'yok-boyle-program' } }))
+  fs.writeFileSync(path.join(t.dir, 'durum.json'), JSON.stringify({ plugins: { claude: [{ id: 'ofis@pazar', enabled: true, installPath: dir }] } }))
+  await openPage()
+  await t.page.getByRole('navigation', { name: 'Ayar bölümleri' }).getByRole('button', { name: 'Sağlayıcılar ve modeller', exact: true }).click()
+  await t.page.getByRole('button', { name: 'Yeniden tara' }).click()
+  await t.page.getByRole('navigation', { name: 'Ayar bölümleri' }).getByRole('button', { name: 'MCP sunucuları', exact: true }).click()
+  await row('ofis:depo').waitFor()
+  await t.page.keyboard.press('Escape')
+  const input = t.page.getByLabel('Mesaj', { exact: true })
+  await input.pressSequentially('/ofis')
+  await t.page.getByRole('option', { name: /ofis:dugme/ }).waitFor()
+  await input.press('Enter')
+  assert.equal(await input.inputValue(), '/ofis:dugme ')
+  const count = calls(t).length
+  await input.pressSequentially('index.html dosyasını açıkla')
+  await input.press('Enter')
+  await until(() => calls(t).length > count)
+  assert.match(calls(t).at(-1)!.prompt, /<skill>\nEKLENTİ YÖNERGESİ\n<\/skill>/)
 })
 
 test('açıldıktan sonra değişen tanım yeniden onay ister', async () => {

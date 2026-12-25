@@ -299,11 +299,12 @@ export interface ProviderInfo {
 }
 
 export interface Skill {
-  /** Klasör yolu; ayar skill'i bununla tanır. */
+  /** Ayar skill'i bununla tanır: klasör yolu. Eklentide ad, çünkü eklenti güncellenince klasörü değişir. */
+  id: string
   dir: string
   name: string
   description: string
-  source: 'claude' | 'agents' | 'codex' | 'gemini' | 'project'
+  source: 'claude' | 'agents' | 'codex' | 'gemini' | 'project' | 'plugin'
   /** Yazarı, modelin kendiliğinden seçmesini kapatmış. */
   manual: boolean
 }
@@ -323,6 +324,10 @@ export interface McpServer {
 
 export interface McpCheck {
   error: string | null
+  /** Sunucu oturum istiyor; tarayıcıdan açılabilir. */
+  signIn: boolean
+  /** Trio'da bu sunucu için açılmış oturum var. */
+  signedIn: boolean
   tools: number
   /** Kaçı yalnız okuduğunu bildiriyor. */
   reads: number

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, Notification, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, Notification, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron'
 import type { AppEvent } from '../shared/types/domain.ts'
 import { listBackups } from './database/db.ts'
 import { isLocalUrl } from './integrations/preview.ts'
@@ -183,6 +183,7 @@ else {
     try {
       studio = createStudio({
         dir, indexWorker: pathToFileURL(path.join(here, 'indexWorker.js')), trash: file => shell.trashItem(file),
+        seal: { encrypt: text => safeStorage.encryptString(text), decrypt: data => safeStorage.decryptString(data) },
         fakeCli: testCli ? JSON.parse(testCli) : null, home: testCli ? path.join(testDir, 'ev') : undefined,
         notify: (title, body, projectId) => {
           // isSupported() Başlat menüsüne bu exe'yi gösteren kısayol yazar; test buna hiç uğramaz.

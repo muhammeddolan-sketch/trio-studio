@@ -1,7 +1,8 @@
-import { Client, SSEClientTransport, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { SSEClientTransport, StreamableHTTPClientTransport, type AuthProvider, type Client, type OAuthClientProvider } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { clip, oneLine } from '../../shared/text.ts'
 import { cleanEnv, killTree } from '../providers/process.ts'
+import { newClient, SignInNeeded, type Accounts } from './accounts.ts'
 import { expand, expandAll, fingerprint, type ServerDefinition } from './definition.ts'
 
 interface Entry { ready: Promise<Client>; users: number; close: () => void; timer?: NodeJS.Timeout }
@@ -19,12 +20,23 @@ class LocalTransport extends StdioClientTransport {
   }
 }
 
+const remote = (server: ServerDefinition, authProvider: AuthProvider | OAuthClientProvider) =>
+  new (server.sse ? SSEClientTransport : StreamableHTTPClientTransport)(new URL(expand(server.url!)), { requestInit: { headers: expandAll(server.headers) }, authProvider })
+
 /** Açık MCP bağlantıları. Görevler aynı bağlantıyı paylaşır; kimse kullanmayınca kapanır. */
 export class Connections {
+  readonly #accounts: Accounts
   readonly #entries = new Map<string, Entry>()
 
+  constructor(accounts: Accounts) { this.#accounts = accounts }
+
+  login(server: ServerDefinition, open: (url: string) => void) {
+    if (!server.url) throw new Error('Bu sunucu oturum istemiyor.')
+    return this.#accounts.login(fingerprint(server), provider => remote(server, provider), open)
+  }
+
   async acquire(server: ServerDefinition, cwd: string) {
-    const key = `${fingerprint(server)} ${cwd}`
+    const key = `${fingerprint(server)} ${server.command ? cwd : ''}`
     const entry = this.#entries.get(key) ?? this.#start(key, server, cwd)
     entry.users++
     clearTimeout(entry.timer)
@@ -41,7 +53,7 @@ export class Connections {
   }
 
   #start(key: string, server: ServerDefinition, cwd: string) {
-    const client = new Client({ name: 'trio-studio', version: '1.0.0' })
+    const client = newClient()
     // Sunucu kullanıcının kendi programıdır: kendi aracında açıldığında gördüğü ortamı burada da görür.
     const local = server.command ? new LocalTransport({
       command: expand(server.command), args: server.args.map(expand), cwd, env: { ...cleanEnv(process.env, true), ...expandAll(server.env) } as Record<string, string>, stderr: 'pipe'
@@ -49,14 +61,13 @@ export class Connections {
     let log = ''
     local?.stderr?.on('data', chunk => { log = (log + chunk).slice(-2000) })
     const open = async () => {
-      const Remote = server.sse ? SSEClientTransport : StreamableHTTPClientTransport
-      await client.connect(local ?? new Remote(new URL(expand(server.url!)), { requestInit: { headers: expandAll(server.headers) } }), { timeout })
+      await client.connect(local ?? remote(server, this.#accounts.auth(fingerprint(server))), { timeout })
       return client
     }
     const forget = () => { if (this.#entries.get(key) === entry) this.#entries.delete(key) }
     const entry: Entry = {
       users: 0, close: () => { forget(); void client.close().catch(() => {}) },
-      ready: open().catch(error => { throw new Error(clip(oneLine(`${(error as Error).message} ${log}`), 400)) })
+      ready: open().catch(error => { throw error instanceof SignInNeeded ? error : new Error(clip(oneLine(`${(error as Error).message} ${log}`), 400)) })
     }
     client.onclose = forget
     this.#entries.set(key, entry)

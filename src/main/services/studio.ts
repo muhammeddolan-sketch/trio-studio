@@ -8,6 +8,7 @@ import { createBackup, listBackups, openDatabase, type Db } from '../database/db
 import { Indexer } from '../indexing/indexer.ts'
 import { Obsidian } from '../integrations/obsidian.ts'
 import { Terminals } from '../integrations/terminal.ts'
+import { Accounts, type Seal } from '../mcp/accounts.ts'
 import { Mcp } from '../mcp/mcp.ts'
 import { MemoryStore } from '../memory/memory.ts'
 import { Engine } from '../orchestrator/engine.ts'
@@ -29,6 +30,7 @@ export interface StudioOptions {
   indexWorker: URL
   trash: (file: string) => Promise<void>
   notify: (title: string, body: string, projectId: string) => void
+  seal: Seal
   /** Yalnız testlerde: üç aracın yerine geçen betik. */
   fakeCli?: Command | null
   /** Araçların kendi ayarlarının durduğu kullanıcı klasörü. Testte gerçek klasöre bakılmaz. */
@@ -58,7 +60,7 @@ export function createStudio(options: StudioOptions) {
   const obsidian = new Obsidian(db, bus, settings, permissions)
   const home = options.home ?? homedir()
   const skills = new Skills(home)
-  const mcp = new Mcp({ settings, permissions, providers, home })
+  const mcp = new Mcp({ settings, permissions, providers, home, accounts: new Accounts(at('mcp-oturum.bin'), options.seal) })
   const engine = new Engine({
     db, bus, settings, projects, conversations, agents, memory, checkpoints, permissions, providers, workspaces, indexer, processes, skills, mcp,
     attachmentPath: a => attachments.path(a), notes: (project, text) => obsidian.context(project, text),

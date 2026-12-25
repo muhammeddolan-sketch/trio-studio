@@ -5,6 +5,7 @@ import { Agents } from '../src/main/agents/agents.ts'
 import { Indexer } from '../src/main/indexing/indexer.ts'
 import { Engine } from '../src/main/orchestrator/engine.ts'
 import { Workspaces } from '../src/main/orchestrator/workspace.ts'
+import { Accounts } from '../src/main/mcp/accounts.ts'
 import { Mcp } from '../src/main/mcp/mcp.ts'
 import { Permissions } from '../src/main/permissions/permissions.ts'
 import { Providers } from '../src/main/providers/registry.ts'
@@ -29,7 +30,11 @@ export async function studio(files: Record<string, string | Buffer> = {}, quota:
   const processes = new Processes(c.bus)
   const home = path.join(c.dir, 'ev')
   const skills = new Skills(home)
-  const mcp = new Mcp({ settings: c.settings, permissions, providers, home })
+  const accountFile = path.join(c.dir, 'oturum.bin')
+  // Uygulamadaki şifrelemenin yerine geçer: dosyada düz metin durmadığı görülebilsin.
+  const accounts = () => new Accounts(accountFile, { encrypt: text => Buffer.from(Buffer.from(text).toString('base64')), decrypt: data => Buffer.from(String(data), 'base64').toString() })
+  const makeMcp = () => new Mcp({ settings: c.settings, permissions, providers, home, accounts: accounts() })
+  const mcp = makeMcp()
   const notes: string[] = []
   const make = () => new Engine({
     ...c, agents, permissions, providers, workspaces, indexer, processes, skills, mcp, attachmentPath: a => path.join(c.dir, a.name), notes: async () => null,
@@ -54,5 +59,5 @@ export async function studio(files: Record<string, string | Buffer> = {}, quota:
   }
   const calls = () => (fs.existsSync(stateFile + '.log') ? fs.readFileSync(stateFile + '.log', 'utf8').split('\n').slice(0, -1).map(l => JSON.parse(l)) : [])
   const reply = (task: Task) => c.conversations.message(task.replyId)
-  return { ...c, agents, permissions, providers, skills, mcp, workspaces, indexer, processes, engine, make, send, wait, calls, reply, setQuota, notes }
+  return { ...c, agents, permissions, providers, skills, mcp, makeMcp, accountFile, workspaces, indexer, processes, engine, make, send, wait, calls, reply, setQuota, notes }
 }

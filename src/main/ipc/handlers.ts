@@ -27,6 +27,7 @@ const h = <I, O>(input: Schema<I>, run: (input: I) => O | Promise<O>) => ({ inpu
 const id = s.id()
 const rel = s.string(400, 1)
 const provider = s.oneOf('claude', 'codex', 'antigravity')
+const mcpServer = s.object({ projectId: s.nullable(id), id: s.string(300, 1) })
 const kind = s.oneOf('chat', 'plan', 'design', 'code', 'review', 'test', 'doc', 'research')
 const withId = s.object({ id })
 const inProject = s.object({ projectId: id })
@@ -209,11 +210,13 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
     'teams.save': h(s.object({ id: s.nullable(id), team: teamInput }), i => agents.saveTeam(i.id, i.team)),
     'teams.remove': h(withId, i => agents.removeTeam(i.id)),
 
-    'skills.list': h(s.object({ projectId: s.nullable(id) }), i => skills.list(i.projectId && root(i.projectId))),
+    'skills.list': h(s.object({ projectId: s.nullable(id) }), async i => skills.list(i.projectId && root(i.projectId), Object.values(await providers.plugins()).flat())),
 
     'mcp.list': h(s.object({ projectId: s.nullable(id) }), i => mcp.list(opened(i.projectId))),
     'mcp.mode': h(s.object({ projectId: s.nullable(id), id: s.string(300, 1), mode: s.oneOf('off', 'ask', 'read') }), i => mcp.setMode(opened(i.projectId), i.id, i.mode)),
-    'mcp.check': h(s.object({ projectId: s.nullable(id), id: s.string(300, 1) }), i => mcp.check(opened(i.projectId), i.id)),
+    'mcp.check': h(mcpServer, i => mcp.check(opened(i.projectId), i.id)),
+    'mcp.login': h(mcpServer, i => mcp.login(opened(i.projectId), i.id, desktop.openExternal)),
+    'mcp.logout': h(mcpServer, i => mcp.logout(opened(i.projectId), i.id)),
 
     'providers.list': h(s.none(), () => providers.list()),
     'providers.discover': h(s.none(), () => providers.discover()),

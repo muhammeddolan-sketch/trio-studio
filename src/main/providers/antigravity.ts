@@ -91,5 +91,13 @@ export const antigravity: Adapter = {
     return stdout.split(/\r?\n/).map(line => line.split('\t')).filter(p => p.length === 2)
       .map(([id, name]) => ({ id: id!.trim(), name: name!.trim(), group: /^gemini/.test(id!) ? 'Gemini' : 'Claude ve GPT' }))
   },
-  servers: async (_command, home) => toDefinitions(readJson(path.join(home, '.gemini/config/mcp_config.json')).mcpServers)
+  async plugins(command) {
+    const { stdout } = await runProcess(command, ['plugin', 'list', '--json'], { timeoutMs: 30_000 })
+    return (JSON.parse(stdout) as any[]).filter(p => p.enabled && p.path).map(p => ({ name: String(p.name), dir: String(p.path) }))
+  },
+  servers: async (_command, home, _project, plugins) => [
+    ...toDefinitions(readJson(path.join(home, '.gemini/config/mcp_config.json')).mcpServers),
+    // Eklentinin komutu kendi klasöründen çalışır.
+    ...plugins.flatMap(p => toDefinitions(readJson(path.join(p.dir, 'mcp_config.json')).mcpServers).map(s => ({ ...s, name: `${p.name}:${s.name}`, cwd: s.command ? s.cwd ?? p.dir : null })))
+  ]
 }

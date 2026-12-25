@@ -136,6 +136,36 @@ describe('MCP geçidi (araç yanıtları sahte)', { concurrency: 6 }, () => {
     assert.deepEqual([...new Set(heard)], ['cok-gizli'])
   })
 
+  it('açık eklentilerin sunucuları ve skill\'leri kullanılır, kapalı olanınki görünmez', async () => {
+    const s = await ready('off')
+    s.define({})
+    const dir = (name: string) => path.join(s.dir, 'eklenti', name)
+    const local = (log: string) => ({ command: process.execPath, args: [server, log] })
+    writeFiles(path.join(s.dir, 'eklenti'), {
+      'duz/.mcp.json': JSON.stringify({ uzak: { type: 'http', url: 'https://ornek.com/mcp' }, bos: { type: 'http', url: '' } }),
+      'sarili/.claude-plugin/plugin.json': JSON.stringify({ name: 'sarili', mcpServers: './sunucu.json' }),
+      'sarili/sunucu.json': JSON.stringify({ mcpServers: { yanki: local('${CLAUDE_PLUGIN_ROOT}/mcp.log') } }),
+      'sarili/skills/dugme/SKILL.md': '---\ndescription: Düğme kuralları\n---\nDüğme YEŞİL olur.', 'sarili/hooks/hooks.json': '{"hooks":{}}',
+      'kapali/.mcp.json': JSON.stringify({ x: { command: 'x' } }), 'kapali/skills/y/SKILL.md': 'y',
+      'agy/mcp_config.json': JSON.stringify({ mcpServers: { goreli: local('mcp.log'), uzak: { serverUrl: 'https://ornek.com/mcp' } } })
+    })
+    fs.writeFileSync(path.join(s.dir, 'durum.json'), JSON.stringify({ plugins: {
+      claude: [{ id: 'duz@pazar', enabled: true, installPath: dir('duz') }, { id: 'sarili@pazar', enabled: true, installPath: dir('sarili') }, { id: 'kapali@pazar', enabled: false, installPath: dir('kapali') }, { id: 'yerlesik@pazar', enabled: true }],
+      antigravity: [{ name: 'agy', enabled: true, path: dir('agy') }]
+    } }))
+    assert.deepEqual((await s.mcp.list(s.project)).map(m => [m.id, m.mode]), [['claude:duz:uzak', 'off'], ['claude:sarili:yanki', 'off'], ['antigravity:agy:goreli', 'off']], 'aynı adres iki eklentide de varsa bir kez görünür')
+    for (const id of ['claude:sarili:yanki', 'antigravity:agy:goreli']) {
+      await s.mcp.setMode(s.project, id, 'read')
+      assert.equal((await s.mcp.check(s.project, id)).error, null)
+    }
+    assert.ok(fs.existsSync(path.join(dir('sarili'), 'mcp.log')) && fs.existsSync(path.join(dir('agy'), 'mcp.log')), 'komut eklentinin kendi klasörünü bulur')
+    const { id } = s.send('/sarili:dugme a.js dosyasını açıkla [mcp:sarili_yanki/oku:{"metin":"elma"}]', { provider: 'claude' })
+    assert.match(s.reply(await s.wait(id)).content, /OKUNDU elma/)
+    const [{ prompt }] = s.calls()
+    assert.match(prompt, /## Seçilen skill: sarili:dugme[^]*<skill>\nDüğme YEŞİL olur\.\n<\/skill>/)
+    assert.match(prompt, /## MCP sunucuları\nBağlı: [^\n]*sarili_yanki/)
+  })
+
   it('açılmamış veya açıldıktan sonra değişmiş sunucu çalışmaz', async () => {
     const s = await ready('off')
     assert.deepEqual((await s.mcp.list(s.project)).map(m => [m.id, m.mode, m.changed]), [['claude:yanki', 'off', false]])

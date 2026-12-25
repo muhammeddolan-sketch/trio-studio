@@ -22,6 +22,7 @@
     "test": "node --test \"tests/unit/*.test.ts\" \"tests/integration/*.test.ts\"",
     "check": "npm run typecheck && npm test",
     "test:e2e": "node --test --test-concurrency=4 \"tests/e2e/*.test.ts\"",
+    "test:cli": "node --test \"tests/cli/*.test.ts\"",
     "test:live": "node --test --test-concurrency=3 \"tests/live/*.test.ts\"",
     "package": "node scripts/package.mjs"
   },

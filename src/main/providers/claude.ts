@@ -120,10 +120,19 @@ export const claude: Adapter = {
   models: async () => [
     { id: 'fable', name: 'Fable' }, { id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }
   ],
-  async servers(_command, home, project) {
+  async plugins(command) {
+    const { stdout } = await runProcess(command, ['plugin', 'list', '--json'], { timeoutMs: 30_000 })
+    return (JSON.parse(stdout) as any[]).filter(p => p.enabled && p.installPath).map(p => ({ name: String(p.id).replace(/@.*/, ''), dir: String(p.installPath) }))
+  },
+  async servers(_command, home, project, plugins) {
     const config = readJson(path.join(home, '.claude.json'))
     const local = Object.entries<any>(config.projects ?? {}).find(([dir]) => project && path.resolve(dir).toLowerCase() === project.toLowerCase())?.[1]
     const shared = project ? readJson(resolveInside(project, '.mcp.json')) : {}
-    return [...toDefinitions(config.mcpServers), ...toDefinitions(local?.mcpServers, true), ...toDefinitions(shared.mcpServers, true)]
+    const bundled = plugins.flatMap(({ name, dir }) => {
+      const sources = ['.mcp.json', readJson(path.join(dir, '.claude-plugin/plugin.json')).mcpServers ?? []].flat().map(x => (typeof x === 'string' ? readJson(path.join(dir, x)) : x))
+      const text = JSON.stringify(Object.assign({}, ...sources.map(x => x.mcpServers ?? x)))
+      return toDefinitions(JSON.parse(text.replaceAll('${CLAUDE_PLUGIN_ROOT}', JSON.stringify(dir).slice(1, -1)))).map(s => ({ ...s, name: `${name}:${s.name}` }))
+    })
+    return [...toDefinitions(config.mcpServers), ...toDefinitions(local?.mcpServers, true), ...toDefinitions(shared.mcpServers, true), ...bundled]
   }
 }

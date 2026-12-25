@@ -86,12 +86,12 @@ function PathRow({ id, found }: { id: ProviderId; found: string | null }) {
   return <div className="setting"><span>Program yolu</span><Input className="path-input" value={text} placeholder={found ?? 'Kendiliğinden bulunur'} aria-label="Program yolu" onChange={e => setText(e.target.value)} onBlur={commit} /></div>
 }
 
-const skillSources = { claude: 'Claude', agents: 'Ortak (.agents)', codex: 'Codex', gemini: 'Antigravity', project: 'Bu proje' }
+const skillSources = { claude: 'Claude', agents: 'Ortak (.agents)', codex: 'Codex', gemini: 'Antigravity', project: 'Bu proje', plugin: 'Eklenti' }
 function SkillsPage() {
   const projectId = app.use(s => s.projectId)
   const auto = app.use(s => s.settings['skills.auto'])
   // Açık olanlar sayfa açılınca üste gelir; işaretledikçe satırlar yer değiştirmez.
-  const [skills] = useQuery(async () => (await call('skills.list', { projectId })).sort((a, b) => Number(auto.includes(b.dir)) - Number(auto.includes(a.dir))), [projectId])
+  const [skills] = useQuery(async () => (await call('skills.list', { projectId })).sort((a, b) => Number(auto.includes(b.id)) - Number(auto.includes(a.id))), [projectId])
   const [query, setQuery] = useState('')
   if (!skills) return <Loading />
   const wanted = query.trim().toLocaleLowerCase('tr')
@@ -99,8 +99,8 @@ function SkillsPage() {
   return <>
     <p className="faint">Antigravity dosya açamadığı için yalnız senin seçtiğin skill'in ana metnini görür. Betikler ancak komut onayınla çalışır.</p>
     {skills.length > 0 && <Input aria-label="Skill ara" placeholder={`${skills.length} skill içinde ara`} value={query} onChange={e => setQuery(e.target.value)} />}
-    {shown.map(k => <div key={k.dir} className="setting"><span>{k.name}<small className="clamp" title={k.description}>{skillSources[k.source]}{k.description && ` · ${k.description}`}</small></span>
-      {k.manual ? <small>Yalnız / ile</small> : <Switch label={`${k.name}: kendiliğinden kullanılsın`} checked={auto.includes(k.dir)} onChange={on => saveSetting('skills.auto', on ? [...auto, k.dir] : auto.filter(d => d !== k.dir))} />}</div>)}
+    {shown.map(k => <div key={k.id} className="setting"><span>{k.name}<small className="clamp" title={k.description}>{skillSources[k.source]}{k.description && ` · ${k.description}`}</small></span>
+      {k.manual ? <small>Yalnız / ile</small> : <Switch label={`${k.name}: kendiliğinden kullanılsın`} checked={auto.includes(k.id)} onChange={on => saveSetting('skills.auto', on ? [...auto, k.id] : auto.filter(d => d !== k.id))} />}</div>)}
     {!shown.length && <p className="faint">{skills.length ? 'Eşleşen skill yok' : "Skill bulunamadı. Araçlardan birine skill kurunca burada görünür."}</p>}
   </>
 }
@@ -111,17 +111,24 @@ const mcpModes: { value: McpServer['mode']; label: string; hint?: string }[] = [
 function McpPage() {
   const projectId = app.use(s => s.projectId)
   const [servers] = useQuery(() => call('mcp.list', { projectId }), [projectId], e => e.type === 'settings')
+  // Açık olanlar sayfa açılınca üste gelir; seçim yaptıkça satırlar yer değiştirmez.
+  const [first] = useState(app.use(s => s.settings['mcp.servers']))
   if (!servers) return <Loading />
-  return servers.length ? servers.map(m => <McpRow key={m.id} server={m} />) : <p className="faint">Tanımlı sunucu bulunamadı. Araçlardan birine MCP sunucusu eklediğinde burada görünür.</p>
+  return servers.length ? [...servers].sort((a, b) => Number(b.id in first) - Number(a.id in first)).map(m => <McpRow key={m.id} server={m} />) : <p className="faint">Tanımlı sunucu bulunamadı. Araçlardan birine MCP sunucusu eklediğinde burada görünür.</p>
 }
 function McpRow({ server: m }: { server: McpServer }) {
   const projectId = app.use(s => s.projectId)
   const on = m.mode !== 'off'
   const [state, retry] = useQuery(async () => (on ? await call('mcp.check', { projectId, id: m.id }) : null), [on, projectId, m.id])
+  const [waiting, setWaiting] = useState(false)
+  const login = async () => { setWaiting(true); if (await attempt(() => call('mcp.login', { projectId, id: m.id })) !== false) { setWaiting(false); retry() } }
+  const logout = async () => { await attempt(() => call('mcp.logout', { projectId, id: m.id })); retry() }
   return <div className="setting"><span>{m.name}<small className="clamp" title={m.target}>{m.project ? 'Bu proje' : providerNames[m.source]} · {m.target}</small>
     {m.changed && <small className="error-text">Açtıktan sonra tanımı değişti. Komutu denetleyip yeniden aç.</small>}
-    {on && (!state ? <small>Bağlanıyor…</small> : state.error ? <small className="error-text">{state.error} <button type="button" className="link" onClick={retry}>Yeniden dene</button></small>
-      : <small>{state.tools} araç, {state.reads} tanesi yalnız okur · her isteğe yaklaşık {state.tokens.toLocaleString('tr-TR')} token ekler</small>)}</span>
+    {on && (!state ? <small>Bağlanıyor…</small>
+      : state.signIn ? <small className="error-text">{waiting ? 'Tarayıcıda açılan sayfada onayla.' : 'Oturum açman gerekiyor.'} <button type="button" className="link" onClick={login}>{waiting ? 'Sayfayı yeniden aç' : 'Tarayıcıda oturum aç'}</button></small>
+      : state.error ? <small className="error-text">{state.error} <button type="button" className="link" onClick={retry}>Yeniden dene</button></small>
+      : <small>{state.tools} araç, {state.reads} tanesi yalnız okur · her isteğe yaklaşık {state.tokens.toLocaleString('tr-TR')} token ekler{state.signedIn && <> <button type="button" className="link" onClick={logout}>Oturumu sil</button></>}</small>)}</span>
     <Select label={m.name} value={m.mode} options={mcpModes} onChange={mode => void attempt(async () => { await call('mcp.mode', { projectId, id: m.id, mode }) })} /></div>
 }
 

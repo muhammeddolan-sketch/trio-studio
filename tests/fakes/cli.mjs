@@ -19,6 +19,7 @@ async function stdin() {
 
 if (args[0] === '--version') { console.log(`9.9.9 (${provider})`); process.exit(0) }
 if (args[0] === 'models') { console.log('gemini-sahte\tGemini Sahte\nclaude-sahte\tClaude Sahte'); process.exit(0) }
+if (args[0] === 'plugin') { out(state.plugins?.[provider] ?? []); process.exit(0) }
 if (args[0] === 'usage') {
   const group = (name, h, w) => ({ name, buckets: [{ window: 'weekly', remaining_fraction: w / 100, reset_time: new Date(future * 1000).toISOString() }, { window: '5h', remaining_fraction: h / 100, reset_time: new Date(future * 1000).toISOString() }] })
   out({ command: { data: { groups: [group('Gemini Models', quota.h, quota.w), group('Claude and GPT models', 100, 100)] } } })

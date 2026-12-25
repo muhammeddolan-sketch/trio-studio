@@ -9,7 +9,7 @@ import { antigravity } from './antigravity.ts'
 import { claude } from './claude.ts'
 import { codex } from './codex.ts'
 import { runProcess } from './process.ts'
-import { ProviderError, type Adapter, type Command, type RunEvent, type RunRequest } from './types.ts'
+import { ProviderError, type Adapter, type Command, type Plugin, type RunEvent, type RunRequest } from './types.ts'
 
 const adapters: Record<ProviderId, Adapter> = { claude, codex, antigravity }
 
@@ -28,6 +28,9 @@ export class Providers {
   readonly #quota = new Map<ProviderId, QuotaState>()
   readonly #models = new Map<ProviderId, ModelInfo[]>()
   readonly #versions = new Map<ProviderId, string>()
+  #plugins: Promise<Record<ProviderId, Plugin[]>> | null = null
+  /** Son bilinen eklentiler; ilk sorgu bitene kadar boştur. */
+  knownPlugins: Plugin[] = []
   #timer: NodeJS.Timeout | undefined
 
   constructor(db: Db, bus: Bus, settings: SettingsService, fake: Command | null = null) {
@@ -56,7 +59,17 @@ export class Providers {
 
   usable(id: ProviderId) { return this.#settings.get(`providers.${id}.enabled`) && !!this.command(id) }
   hasFiles(id: ProviderId) { return adapters[id].files }
-  servers(id: ProviderId, home: string, project: string | null) { return adapters[id].servers(this.command(id), home, project) }
+  async servers(id: ProviderId, home: string, project: string | null) { return adapters[id].servers(this.command(id), home, project, (await this.plugins())[id]) }
+  /** Araca sormak 1-2 saniye sürüyor. Yanıt saklanır; açılış ve "yeniden tara" tazeler. */
+  plugins() {
+    return this.#plugins ??= Promise.all(providerIds.map(async id => {
+      const command = this.command(id)
+      return [id, command && await adapters[id].plugins?.(command).catch(() => []) || []] as const
+    })).then(found => {
+      this.knownPlugins = found.flatMap(([, list]) => list)
+      return Object.fromEntries(found) as Record<ProviderId, Plugin[]>
+    })
+  }
   quotas() { return providerIds.map(id => this.#quota.get(id)!) }
 
   list(): ProviderInfo[] {
@@ -70,7 +83,8 @@ export class Providers {
   }
 
   async discover() {
-    await Promise.all(providerIds.map(async id => {
+    this.#plugins = null
+    await Promise.all([this.plugins(), ...providerIds.map(async id => {
       const command = this.command(id)
       if (!command) return
       const [version, models] = await Promise.allSettled([
@@ -78,7 +92,7 @@ export class Providers {
       ])
       if (version.status === 'fulfilled') this.#versions.set(id, version.value.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? '')
       if (models.status === 'fulfilled') this.#models.set(id, models.value)
-    }))
+    })])
     this.#bus.emit({ type: 'providers' })
   }
 

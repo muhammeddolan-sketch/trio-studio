@@ -21,31 +21,33 @@ export function readHeader(text: string) {
   return values
 }
 
-/** Üç aracın skill klasörlerini okur. Hiçbirine yazmaz. */
+/** Üç aracın skill klasörlerini ve eklentilerini okur. Hiçbirine yazmaz. */
 export class Skills {
   readonly #home: string
   constructor(home: string) { this.#home = home }
 
   /** Aynı adda ilk bulunan geçer. Kişisel klasörler öndedir: projedeki bir dosya onların yerine geçemez. */
-  list(project: string | null): Skill[] {
+  list(project: string | null, plugins: { name: string; dir: string }[] = []): Skill[] {
     const found = new Map<string, Skill>()
-    const visit = (root: string, source: Skill['source'], depth: number) => {
-      let names: string[] = []
-      try { names = fs.readdirSync(root) } catch {}
-      for (const name of names) {
-        if (name.startsWith('.') || name === 'node_modules') continue
-        const dir = path.join(root, name)
+    const visit = (root: string, source: Skill['source'], depth: number, prefix = '') => {
+      let entries: string[] = []
+      try { entries = fs.readdirSync(root) } catch {}
+      for (const entry of entries) {
+        if (entry.startsWith('.') || entry === 'node_modules') continue
+        const dir = path.join(root, entry)
+        const name = prefix + entry
         let text: string
         try { text = fs.readFileSync(source === 'project' ? resolveInside(project!, path.relative(project!, path.join(dir, 'SKILL.md'))) : path.join(dir, 'SKILL.md'), 'utf8') }
-        catch { if (depth) visit(dir, source, depth - 1); continue }
-        if (found.has(name) || !/^[\w.:-]{1,64}$/.test(name)) continue
+        catch { if (depth) visit(dir, source, depth - 1, prefix); continue }
+        if (found.has(name) || !/^[\w.:-]{1,128}$/.test(name)) continue
         const { description = '', 'disable-model-invocation': manual } = readHeader(text)
-        found.set(name, { dir, name, description, source, manual: manual === 'true' })
+        found.set(name, { id: prefix ? name : dir, dir, name, description, source, manual: manual === 'true' })
       }
     }
     // Hesapla eşitlenen skill'ler iki klasör daha içeride durur.
     for (const [source, dir] of personal) visit(path.join(this.#home, dir), source, 2)
     if (project) for (const dir of inProject) visit(path.join(project, dir), 'project', 0)
+    for (const plugin of plugins) visit(path.join(plugin.dir, 'skills'), 'plugin', 1, `${plugin.name}:`)
     return [...found.values()].sort((a, b) => a.name.localeCompare(b.name))
   }
 

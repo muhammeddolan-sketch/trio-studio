@@ -158,7 +158,7 @@ export class Engine {
 
   #route(projectId: string, input: Pick<SendInput, 'text' | 'teamId' | 'agentId' | 'files' | 'skip'>) {
     const agents = this.#d.agents.available(projectId)
-    const skills = input.text.trim().startsWith('/') ? this.#d.skills.list(this.#d.projects.get(projectId).path).map(s => s.name) : []
+    const skills = input.text.trim().startsWith('/') ? this.#d.skills.list(this.#d.projects.get(projectId).path, this.#d.providers.knownPlugins).map(s => s.name) : []
     const { parsed, route } = routeMessage(input.text, { agents, skills, teams: this.#d.agents.teams(), teamId: input.teamId, agentId: input.agentId, hasFiles: input.files.length > 0 })
     const steps = route.steps.filter((_, i) => !input.skip.includes(i))
     if (!steps.length) throw new Error('En az bir uzman seçili olmalı.')
@@ -458,10 +458,10 @@ export class Engine {
     const auto = readable ? this.#d.settings.get('skills.auto') : []
     const { skill: name } = run.options
     if (!name && !auto.length) return { skill: null, skills: [] }
-    const all = this.#d.skills.list(run.project.path)
+    const all = this.#d.skills.list(run.project.path, Object.values(await this.#d.providers.plugins()).flat())
     const chosen = all.find(s => s.name === name)
     if (name && !chosen) throw new ProviderError('unknown', `"${name}" adlı skill artık yok.`)
-    const available = all.filter(s => s !== chosen && !s.manual && auto.includes(s.dir))
+    const available = all.filter(s => s !== chosen && !s.manual && auto.includes(s.id))
     const at = (s: Skill) => `${attachmentDir}/skill/${s.name.replaceAll(':', '-')}`
     if (readable) await Promise.all([...(chosen ? [chosen] : []), ...available].map(s => {
       const target = path.join(cwd, at(s))
