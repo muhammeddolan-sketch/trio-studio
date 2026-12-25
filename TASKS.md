@@ -44,7 +44,7 @@
 - [x] Skill'ler, eklentiler ve bağlantılar tek ekranda (`features/extensions`); Ayarlar'dan taşındı
 - [x] Klasörden ve GitHub'dan skill ekleme, metnini okuma, silme (`skills/github.ts`; GitHub yanıtları benzetilmiş)
 - [x] Açık skill Antigravity'ye metniyle gider, toplam 24.000 karakter sınırı
-- [ ] Arayüz testleri ve gözle bakma
+- [x] Arayüz testleri ve gözle bakma
 
 ## 0.8.2
 - [x] Yok sayılan adı taşıyan dosya (git çalışma klasöründeki `.git`) silinmiş sanılıp projeden silinmez (`workspace.ts`)

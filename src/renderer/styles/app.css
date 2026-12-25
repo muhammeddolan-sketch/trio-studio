@@ -154,3 +154,4 @@ aside.right.over { position: absolute; inset: 0 0 0 auto; width: min(320px, 90%)
   .compose-box textarea { max-height: max(25px, calc(100vh - 175px)) }
 }
 @media (forced-colors: active) { .switch, .check, .select, .field, .popover, .dialog, .btn { border: 1px solid } }
+.side-link { flex: none; justify-content: flex-start }

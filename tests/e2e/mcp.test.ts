@@ -90,7 +90,7 @@ test('oturum isteyen sunucu düğmeyle tarayıcıdan açılır, oturum silinebil
   const stored = fs.readFileSync(path.join(t.dir, 'veri/veri/mcp-oturum.bin'), 'latin1')
   assert.ok(!/erisim|yenileme|client_id/.test(stored), 'oturum dosyası şifrelidir')
   await openPage()
-  assert.equal(await t.page.locator('.settings .setting').first().innerText().then(text => /^uzak|^yanki/.test(text)), true, 'açık sunucular üsttedir')
+  assert.equal(await t.page.locator('.extensions .setting').first().innerText().then(text => /^uzak|^yanki/.test(text)), true, 'açık sunucular üsttedir')
   await row('uzak').getByRole('button', { name: 'Oturumu sil' }).click()
   await row('uzak').getByText('Oturum açman gerekiyor.').waitFor()
   await choose('uzak', 'Kapalı')
@@ -147,6 +147,7 @@ test('eklentinin skill\'i ve sunucusu "yeniden tara"dan sonra görünür', async
   await t.page.getByRole('tab', { name: 'Eklentiler' }).click()
   const plugin = t.page.getByRole('switch', { name: 'ofis eklentisi' })
   await t.page.locator('.extensions .setting', { hasText: '1 skill, 1 bağlantı' }).waitFor()
+  await shot('eklenti')
   for (const on of [true, false]) {
     await plugin.click()
     await until(async () => await plugin.getAttribute('aria-checked') === String(on) && await plugin.isEnabled())

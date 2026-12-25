@@ -51,6 +51,7 @@ test('kendiliğinden kullanım Eklentiler ekranından açılır, kapatılınca g
   const flip = async (on: boolean) => {
     await page.getByRole('button', { name: 'Eklentiler', exact: true }).click()
     await page.getByText('Yalnız / ile').waitFor()
+    if (process.env.TRIO_SHOTS) await page.screenshot({ path: path.join(process.env.TRIO_SHOTS, 'skill-liste.png') })
     await page.getByLabel('Skill ara').fill('proje-')
     const toggle = page.getByRole('switch', { name: 'proje-kurali: kendiliğinden kullanılsın' })
     assert.equal(await page.getByRole('switch').count(), 1, 'arama listeyi daraltır')

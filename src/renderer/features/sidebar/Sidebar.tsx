@@ -18,6 +18,7 @@ export function Sidebar() {
     <ProjectSwitcher />
     {project.missing && <div className="notice"><Icon name="alert" /><span>Klasör yerinde değil.</span><Button small onClick={() => show({ kind: 'project' })}>Bağla</Button></div>}
     <Button icon="plus" className="new-chat" disabled={!!project.archivedAt} onClick={() => newChat()}>Yeni sohbet</Button>
+    <Button icon="book" look="ghost" className="side-link" onClick={() => show({ kind: 'extensions', tab: 'skills' })}>Eklentiler</Button>
     <Conversations projectId={project.id} />
     <section className={`side-files${filesOpen ? '' : ' closed'}`}>
       <button type="button" className="section-head" aria-expanded={filesOpen} onClick={() => setFilesOpen(!filesOpen)}><Icon name="right" size={12} />Dosyalar</button>
@@ -34,7 +35,6 @@ function Tools() {
     {status?.repo && <button type="button" aria-label={`Git: ${status.branch ?? 'dal dışında'}, ${changed} değişiklik`} onClick={() => show({ kind: 'git' })}><Icon name="branch" size={14} /><span>{status.branch ?? 'dal dışında'}</span>
       {status.ahead > 0 && <small>↑{status.ahead}</small>}{status.behind > 0 && <small>↓{status.behind}</small>}{changed > 0 && <i className="badge">{changed}</i>}</button>}
     <button type="button" onClick={() => openPreview()}><Icon name="eye" size={14} /><span>Önizleme</span></button>
-    <button type="button" onClick={() => show({ kind: 'extensions', tab: 'skills' })}><Icon name="book" size={14} /><span>Eklentiler</span></button>
   </footer>
 }
 
