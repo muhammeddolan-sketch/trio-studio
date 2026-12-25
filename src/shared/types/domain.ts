@@ -322,6 +322,17 @@ export interface McpServer {
   changed: boolean
 }
 
+/** Claude hesabına bağlı hizmet (Gmail, Takvim…). Oturumu Claude'da durur; yalnız Claude adımlarında çalışır. */
+export interface McpConnector {
+  name: string
+  url: string
+  /** Kapalıysa oturumu Claude hesabından açılmalı. */
+  ready: boolean
+  tools: number
+  /** Kaçı yalnız okuduğunu bildiriyor. */
+  reads: number
+}
+
 export interface McpCheck {
   error: string | null
   /** Sunucu oturum istiyor; tarayıcıdan açılabilir. */

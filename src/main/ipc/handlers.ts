@@ -215,6 +215,8 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
     'mcp.list': h(s.object({ projectId: s.nullable(id) }), i => mcp.list(opened(i.projectId))),
     'mcp.mode': h(s.object({ projectId: s.nullable(id), id: s.string(300, 1), mode: s.oneOf('off', 'ask', 'read') }), i => mcp.setMode(opened(i.projectId), i.id, i.mode)),
     'mcp.check': h(mcpServer, i => mcp.check(opened(i.projectId), i.id)),
+    'mcp.connectors': h(s.none(), () => mcp.connectors()),
+    'mcp.connector': h(s.object({ name: s.string(300, 1), mode: s.oneOf('off', 'ask', 'read') }), i => mcp.setConnector(i.name, i.mode)),
     'mcp.login': h(mcpServer, i => mcp.login(opened(i.projectId), i.id, desktop.openExternal)),
     'mcp.logout': h(mcpServer, i => mcp.logout(opened(i.projectId), i.id)),
 

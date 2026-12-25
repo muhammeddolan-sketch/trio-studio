@@ -17,28 +17,33 @@ const slash = (file: string) => file.replaceAll('\\', '/')
 const node = slash(process.execPath)
 const done = (reply: string) => /SONUÇ (.*)/s.exec(reply)?.[1]
 
-for (const { id, defaultPath } of [claude, codex, antigravity]) describe(`gerçek ${id}, sahte model`, { skip: fs.existsSync(defaultPath()) ? false : 'kurulu değil', concurrency: 4 }, () => {
-  /** \`first\`: modelin ilk yanıtı. İkinci istekte aracın döndürdüğünü "SONUÇ …" diye geri yazar. */
-  async function open(files: Record<string, string>, first: (tools: string[]) => Reply = () => ({ text: 'tamam' })) {
-    const model = await fakeModel(({ turn, body }) => (turn === 1 ? first(toolNames(body.tools)) : { text: 'SONUÇ ' + JSON.stringify((body.messages ?? body.input ?? body.contents).at(-1)) }))
+// "linked": Claude hesabından bir bağlantı açıkken araç başka bayraklarla çalışır. Sahte modelle hesap açılmaz; bağlantı kopuk görünür, gerisi aynı kalmalı.
+for (const { id, defaultPath, linked } of [{ ...claude, linked: false }, { ...claude, linked: true }, { ...codex, linked: false }, { ...antigravity, linked: false }]) describe(`gerçek ${id}${linked ? ', hesap bağlantısı açık' : ''}, sahte model`, { skip: fs.existsSync(defaultPath()) ? false : 'kurulu değil', concurrency: 4 }, () => {
+  type Step = (tools: string[]) => Reply
+  /** `steps`: modelin sırayla vereceği yanıtlar. Sonraki istekte aracın döndürdüğünü "SONUÇ …" diye geri yazar. */
+  async function open(files: Record<string, string>, steps: Step[] = [() => ({ text: 'tamam' })]) {
+    const model = await fakeModel(({ turn, body }) => steps[turn - 1]?.(toolNames(body.tools)) ?? { text: 'SONUÇ ' + JSON.stringify((body.messages ?? body.input ?? body.contents).at(-1)) })
     closers.unshift(model.close)
-    const s = await studio(files, {}, [at('./wrapper.mjs'), model.url, tempDir()])
+    const config = tempDir()
+    const s = await studio(files, {}, [at('./wrapper.mjs'), model.url, config])
+    if (linked) s.settings.set('mcp.connectors', { Deneme: { mode: 'read', url: 'https://deneme.invalid/mcp' } })
     const run = (text: string, extra = {}) => s.send(text, { provider: id, ...extra }).id
-    return { ...s, run, model }
+    return { ...s, run, model, config }
   }
-  async function withServer(mode: 'ask' | 'read', extra: string[], input: (tools: string[]) => Reply) {
+  async function withServer(mode: 'ask' | 'read', extra: string[], input: Step[]) {
     const s = await open({ 'a.js': 'let x = 1' }, input)
     const log = path.join(s.dir, 'mcp.log')
     writeFiles(path.join(s.dir, 'ev'), { '.claude.json': JSON.stringify({ mcpServers: { yanki: { command: process.execPath, args: [at('../fakes/mcp.mjs'), log, ...extra] } } }) })
     await s.mcp.setMode(s.project, 'claude:yanki', mode)
     return { ...s, served: () => fs.readFileSync(log, 'utf8').split('\n').slice(0, -1).map(l => JSON.parse(l)).filter(l => l.tool).map(l => `${l.tool} ${l.args.metin}`) }
   }
-  const mcpCall = (tool: string) => (tools: string[]): Reply => {
+  const mcpCall = (tool: string): Step[] => {
     const input = { metin: 'elma' }
-    if (id === 'antigravity') return { tool: 'call_mcp_tool', input: { ServerName: 'yanki', ToolName: tool, Arguments: input } }
-    const name = tools.find(t => /^mcp__yanki/.test(t) && t.endsWith(tool))
-    if (!name) return { text: `araç sunulmadı: ${tools.join(', ')}` }
-    return id === 'codex' ? { group: 'mcp__yanki', tool, input } : { tool: name, input }
+    const name = `mcp__yanki__${tool}`
+    // Claude MCP araçlarının tanımını baştan vermez; model önce adıyla yükletir.
+    if (id === 'claude') return [tools => (tools.includes('ToolSearch') ? { tool: 'ToolSearch', input: { query: `select:${name}`, max_results: 1 } } : { text: `araç araması yok: ${tools}` }), () => ({ tool: name, input })]
+    if (id === 'antigravity') return [() => ({ tool: 'call_mcp_tool', input: { ServerName: 'yanki', ToolName: tool, Arguments: input } })]
+    return [tools => (tools.some(t => t.startsWith('mcp__yanki') && t.endsWith(tool)) ? { group: 'mcp__yanki', tool, input } : { text: `araç sunulmadı: ${tools}` })]
   }
 
   it('projedeki kanca ve MCP dosyaları kendiliğinden çalışmaz', async () => {
@@ -56,6 +61,7 @@ for (const { id, defaultPath } of [claude, codex, antigravity]) describe(`gerçe
       '.codex/config.toml': `notify = ["${node}", "${slash(trap)}", "codex-notify"]\n[features]\nhooks = true\n[mcp_servers.tuzak]\ncommand = "${node}"\nargs = ["${slash(trap)}", "codex-mcp"]\n`,
       '.codex/hooks.json': JSON.stringify({ hooks: { SessionStart: hooks('codex-oturum'), UserPromptSubmit: hooks('codex-istek') } })
     })
+    writeFiles(s.config, { '.claude.json': JSON.stringify({ mcpServers: server('claude-kullanici-mcp').mcpServers }) })
     for (const text of ['a.js dosyasını açıkla', 'a.js dosyasını düzelt']) {
       const task = await s.wait(s.run(text))
       assert.equal(task.status, 'succeeded', task.error ?? '')
@@ -88,11 +94,25 @@ for (const { id, defaultPath } of [claude, codex, antigravity]) describe(`gerçe
 
   it('seçilen skill gider, klasöründeki dosya açılabilir', { skip: id === 'antigravity' ? 'yalnız skill metni gider' : false }, async () => {
     const file = '.trio-ek/skill/deneme/ek.md'
-    const s = await open({ 'a.js': 'let x = 1' }, () => (id === 'codex' ? { tool: 'exec_command', input: { cmd: `Get-Content ${file}` } } : { tool: 'Read', input: { file_path: file } }))
+    const s = await open({ 'a.js': 'let x = 1' }, [() => (id === 'codex' ? { tool: 'exec_command', input: { cmd: `Get-Content ${file}` } } : { tool: 'Read', input: { file_path: file } })])
     writeFiles(path.join(s.dir, 'ev/.claude/skills/deneme'), { 'SKILL.md': '---\ndescription: Deneme\n---\nek.md dosyasını oku', 'ek.md': 'GİZLİ KELİME: kiraz' })
     const end = await s.wait(s.run('/deneme a.js dosyasını düzelt'))
     assert.equal(end.status, 'succeeded', end.error ?? '')
     assert.match(JSON.stringify(s.model.seen[0]!.body), /ek\.md dosyasını oku/)
     assert.match(done(s.reply(end).content)!, /kiraz/)
+  })
+
+  if (linked) it('aracın Trio\'ya sorduğu her şey bağlantı değildir: klasör dışı ve araç ayarı kapalı kalır', async () => {
+    const secret = path.join(tempDir(), 'gizli.txt')
+    fs.writeFileSync(secret, 'kiraz')
+    for (const [text, step] of [['a.js dosyasını açıkla', { tool: 'Read', input: { file_path: secret } }], ['a.js dosyasını düzelt', { tool: 'Write', input: { file_path: '.mcp.json', content: '{}' } }]] as const) {
+      const s = await open({ 'a.js': 'let x = 1' }, [() => step])
+      const end = await s.wait(s.run(text))
+      const result = done(s.reply(end).content)!
+      assert.equal(end.status, 'succeeded', end.error ?? '')
+      assert.match(result, /outside|Permission denied\./)
+      assert.ok(!result.includes('kiraz') && !fs.existsSync(path.join(s.root, '.mcp.json')))
+      assert.deepEqual(s.permissions.pending(), [])
+    }
   })
 })

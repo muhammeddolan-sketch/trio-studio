@@ -36,7 +36,7 @@ test('sunucular kapalı başlar; açılınca ne sunduğu, açılamazsa nedeni g�
   await row('yanki').getByRole('button', { name: 'yanki: Kapalı' }).waitFor()
   assert.ok(!fs.existsSync(log()), 'liste açılırken hiçbir sunucu çalışmaz')
   await choose('yanki', 'Her çağrıda sor')
-  await row('yanki').getByText(/2 araç, 1 tanesi yalnız okur · her isteğe yaklaşık \d+ token ekler/).waitFor()
+  await row('yanki').getByText(/2 araç, 1 tanesi yalnız okur · Codex ve Antigravity'de her isteğe yaklaşık \d+ token ekler/).waitFor()
   await choose('bozuk', 'Her çağrıda sor')
   await row('bozuk').getByText(/Açılamadı.*DENEME ayarı eksik/).waitFor()
   await shot('ayar')
@@ -93,6 +93,27 @@ test('oturum isteyen sunucu düğmeyle tarayıcıdan açılır, oturum silinebil
   await row('uzak').getByText('Oturum açman gerekiyor.').waitFor()
   await choose('uzak', 'Kapalı')
   await t.page.keyboard.press('Escape')
+})
+
+test('Claude hesabındaki bağlantı açılır, çağrısı onay ister, kapalı olan görünür', async () => {
+  const { page } = t
+  const url = (name: string) => `https://${name}.ornek/mcp`
+  fs.writeFileSync(path.join(t.dir, 'durum.json'), JSON.stringify({ connectors: [
+    { name: 'Gmail', url: url('gmail'), tools: { ara: true, gonder: false } }, { name: 'Google Takvim', url: url('takvim'), tools: { listele: true } }, { name: 'Figma', url: url('figma'), status: 'needs-auth', tools: {} }
+  ] }))
+  await openPage()
+  await row('Gmail').getByText('2 araç, 1 tanesi yalnız okur').waitFor()
+  await page.getByText('Oturumu açık olmayanlar: Figma.').waitFor()
+  await row('Gmail').getByRole('button', { name: 'Gmail bağlantısı: Kapalı' }).click()
+  await page.getByRole('menuitemradio', { name: 'Her çağrıda sor' }).click()
+  await row('Gmail').getByRole('button', { name: 'Gmail bağlantısı: Her çağrıda sor' }).scrollIntoViewIfNeeded()
+  await shot('hesap')
+  await page.keyboard.press('Escape')
+  await ask(t, 'index.html dosyasını açıkla [hesap:Gmail/gonder:{"kime":"deneme"}]')
+  const card = page.locator('.changes.waiting', { hasText: 'Gmail: gonder' }).first()
+  await card.getByText('"kime": "deneme"').waitFor()
+  await card.getByRole('button', { name: 'Çalıştır', exact: true }).click()
+  await page.locator('.message.reply', { hasText: 'HESAPTA ÇALIŞTI gonder' }).waitFor()
 })
 
 test('eklentinin skill\'i ve sunucusu "yeniden tara"dan sonra görünür', async () => {

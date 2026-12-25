@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
-import { ProviderError, type Command, type ErrorCode, type RunRequest } from './types.ts'
+import type { Writable } from 'node:stream'
+import { ProviderError, type Command, type Dialog, type ErrorCode, type RunRequest } from './types.ts'
 
 // Uygulamanın ve onu açan oturumun kendi değişkenleri araca hiç geçmez.
 const internal = /^(ELECTRON_|TRIO_|CLAUDECODE$|CLAUDE_PID$|CLAUDE_CODE_(CHILD|ENTRYPOINT|MESSAGING|SESSION|STARTER))|^NODE_OPTIONS$/i
@@ -23,11 +24,11 @@ export function killTree(pid: number | undefined) {
 export interface RunOptions {
   cwd?: string
   input?: string
-  /** Yanıt gelene kadar stdin açık kalır; onLine içindeki end() kapatır. */
+  /** Yanıt gelene kadar stdin açık kalır; onLine kapatır. */
   keepOpen?: boolean
   signal?: AbortSignal
   timeoutMs: number
-  onLine?: (line: string, end: () => void) => void
+  onLine?: (line: string, stdin: Writable) => void
   /** Temizlenmiş ortama eklenir. */
   env?: Record<string, string>
   /** Doğruyken süre işlemez: kullanıcı kararı beklenirken araç zaman aşımına uğramaz. */
@@ -64,10 +65,8 @@ export function runProcess(command: Command, args: string[], options: RunOptions
       : new ProviderError('unknown', error.message)))
     child.stdin.on('error', () => {})
     child.stderr.setEncoding('utf8').on('data', chunk => { stderr = (stderr + chunk).slice(-4000) })
-    if (options.onLine) {
-      const end = () => child.stdin.end()
-      createInterface({ input: child.stdout }).on('line', line => { if (!settled && !failure) options.onLine!(line, end) })
-    } else child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk })
+    if (options.onLine) createInterface({ input: child.stdout }).on('line', line => { if (!settled && !failure) options.onLine!(line, child.stdin) })
+    else child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk })
     child.on('close', code => settle(code))
     // Boruyu açık tutan yetim bir alt süreç "close" olayını sonsuza dek bekletmesin.
     child.on('exit', code => setTimeout(() => settle(code), 3000))
@@ -95,18 +94,15 @@ export function toError(message: string) {
   return new ProviderError(code, explain[code] ? `${explain[code]} (${detail})` : detail || 'Yanıt alınamadı.')
 }
 
-export async function runDecoded(
-  command: Command, args: string[], options: Omit<RunOptions, 'onLine'>,
-  decoder: { push(event: any): void; finish(): { text: string; error: string | null; usage: any; model: string | null } }
-) {
-  const { code, stderr } = await runProcess(command, args, {
-    ...options,
-    onLine: line => {
-      let event: unknown
-      try { event = JSON.parse(line) } catch { return }
-      if (event && typeof event === 'object') decoder.push(event)
-    }
-  })
+/** Her satırı JSON olan çıktı; araya karışan düz satırlar atlanır. */
+export const jsonLines = (push: Dialog['push']): RunOptions['onLine'] => (line, stdin) => {
+  let event: unknown
+  try { event = JSON.parse(line) } catch { return }
+  if (event && typeof event === 'object') push(event, stdin)
+}
+
+export async function runDecoded(command: Command, args: string[], options: Omit<RunOptions, 'onLine'>, decoder: Dialog) {
+  const { code, stderr } = await runProcess(command, args, { ...options, onLine: jsonLines(decoder.push) })
   const { error, ...result } = decoder.finish()
   if (error) throw toError(error)
   if (!result.text.trim()) throw code === 0 ? new ProviderError('output', 'Araç boş yanıt döndürdü.') : toError(stderr || `Araç ${code} koduyla kapandı.`)
@@ -114,7 +110,7 @@ export async function runDecoded(
 }
 
 /** MCP geçidinin anahtarı süreç listesinde görünmesin diye ortamdan verilir. */
-export const bridged = ({ mcp }: Pick<RunRequest, 'mcp'>) => (mcp?.servers.length ? { env: { TRIO_MCP: mcp.token }, paused: mcp.waiting } : {})
+export const bridged = ({ mcp }: Pick<RunRequest, 'mcp'>) => (mcp ? { env: { TRIO_MCP: mcp.token }, paused: mcp.waiting } : {})
 
 export const readJson = (file: string): any => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return {} } }
 

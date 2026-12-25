@@ -1,11 +1,19 @@
-import type { ModelInfo, ProviderId, QuotaRow, ToolAction, Usage } from '../../shared/types/domain.ts'
+import type { Writable } from 'node:stream'
+import type { McpConnector, ModelInfo, ProviderId, QuotaRow, ToolAction, Usage } from '../../shared/types/domain.ts'
 import type { ServerDefinition } from '../mcp/definition.ts'
 
 export type Access = 'none' | 'read' | 'write'
 
+/** Sunucunun araç için bildirdikleri. */
+export interface ToolHints { readOnlyHint?: boolean; destructiveHint?: boolean }
+
 /** Aracın MCP sunucularına giden tek yolu: her çağrı Trio'nun geçidinden ve izin kapısından geçer. */
 export interface Bridge {
   servers: { name: string; url: string; tools: { name: string; description: string; schema: unknown }[] }[]
+  /** Claude hesabından açılan bağlantılar. Çağrıyı araç kendi yapar, önce `allow` ile sorar. */
+  connectors: { name: string; url: string }[]
+  /** İzin varsa null, yoksa modele dönecek yanıt. */
+  allow: (connector: string, tool: string, hints: ToolHints, args: Record<string, unknown>) => Promise<string | null>
   /** Yalnız bu adım için üretilir; araca ortam değişkeniyle verilir. */
   token: string
   /** Kullanıcı kararı bekleniyor; bu süre adımın süresinden sayılmaz. */
@@ -30,6 +38,7 @@ export type RunEvent =
   | { type: 'text'; text: string }
   | { type: 'tool'; id: string; action: ToolAction; target: string; status: 'started' | 'done' | 'failed' | 'denied' }
   | { type: 'quota'; rows: QuotaRow[] }
+  | { type: 'warning'; text: string }
 
 export interface RunResult {
   text: string
@@ -67,6 +76,8 @@ export interface Adapter {
   models(command: Command): Promise<ModelInfo[]>
   /** Kullanıcının bu araçta açık tuttuğu eklentiler. */
   plugins?(command: Command): Promise<Plugin[]>
+  /** Kullanıcının bu araçtaki hesabına bağladığı hizmetler. */
+  connectors?(command: Command): Promise<McpConnector[]>
   /** Kullanıcının bu araçta tanımladığı MCP sunucuları. */
   servers(command: Command | null, home: string, project: string | null, plugins: Plugin[]): Promise<ServerDefinition[]>
 }
@@ -75,3 +86,5 @@ export interface Decoder {
   push(event: any): void
   finish(): RunResult & { error: string | null }
 }
+/** Çalışırken araca yanıt da yazabilen çözücü. */
+export interface Dialog extends Omit<Decoder, 'push'> { push(event: any, stdin: Writable): void }

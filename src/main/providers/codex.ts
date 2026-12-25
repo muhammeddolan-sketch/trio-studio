@@ -76,11 +76,11 @@ async function rpc(command: Command, method: string, params: object) {
   ].join('\n') + '\n'
   await runProcess(command, ['app-server'], {
     timeoutMs: 25_000, input, keepOpen: true,
-    onLine(line, end) {
+    onLine(line, stdin) {
       const x = JSON.parse(line)
       if (x.id !== 2) return
       result = x.result
-      end()
+      stdin.end()
     }
   })
   if (!result) throw new ProviderError('output', 'Codex yanıt vermedi.')

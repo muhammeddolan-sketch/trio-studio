@@ -4,13 +4,13 @@ import type { AddressInfo } from 'node:net'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { createMcpHandler, Server, type CallToolResult } from '@modelcontextprotocol/server'
-import type { Approval, McpCheck, McpServer, Project, ProviderId } from '../../shared/types/domain.ts'
+import type { Approval, McpCheck, McpConnector, McpServer, Project, ProviderId } from '../../shared/types/domain.ts'
 import { providerIds } from '../../shared/constants/settings.ts'
 import { clip } from '../../shared/text.ts'
 import { newId } from '../database/db.ts'
 import { mcpVerdict, type Permissions } from '../permissions/permissions.ts'
 import type { Providers } from '../providers/registry.ts'
-import { ProviderError, type Bridge, type RunEvent } from '../providers/types.ts'
+import { ProviderError, type Bridge, type RunEvent, type ToolHints } from '../providers/types.ts'
 import type { SettingsService } from '../services/settings.ts'
 import { SignInNeeded, type Accounts } from './accounts.ts'
 import { Connections, type Connection } from './connections.ts'
@@ -26,6 +26,7 @@ export interface McpDeps {
 }
 interface OpenInput {
   project: Project
+  provider: ProviderId
   taskId: string
   signal: AbortSignal
   /** Kullanıcının "bu görevde sorma" dediği araçlar. */
@@ -51,6 +52,7 @@ export class Mcp {
   readonly #d: McpDeps
   readonly #connections: Connections
   readonly #sessions = new Map<string, Session>()
+  #connectors: McpConnector[] = []
   #server: http.Server | null = null
   #port: Promise<number> | null = null
 
@@ -111,13 +113,25 @@ export class Mcp {
   async login(project: Project | null, id: string, open: (url: string) => void) { return this.#connections.login((await this.#enabled(project, id)).server, open) }
   async logout(project: Project | null, id: string) { this.#d.accounts.forget((await this.#find(project, id)).hash) }
 
+  // ── Claude hesabındaki bağlantılar ──────────────────────────
+
+  async connectors() { return (this.#connectors = await this.#d.providers.connectors()) }
+
+  setConnector(name: string, mode: McpServer['mode']) {
+    const { [name]: _, ...rest } = this.#d.settings.get('mcp.connectors')
+    const url = this.#connectors.find(c => c.name === name)?.url
+    if (mode !== 'off' && !url) throw new Error('Bu bağlantı Claude hesabında bulunamadı.')
+    this.#d.settings.set('mcp.connectors', mode === 'off' ? rest : { ...rest, [name]: { mode, url: url! } })
+  }
+
   // ── Adım başına oturum ──────────────────────────────────────
 
   /** Açık sunuculara bağlanır ve aracın göreceği adresleri verir. Bağlanamayan sunucu görevi durdurmaz. */
   async open(input: OpenInput): Promise<Bridge | null> {
     const saved = this.#d.settings.get('mcp.servers')
     const sources = providerIds.filter(p => Object.keys(saved).some(id => id.startsWith(p + ':')))
-    if (!sources.length) return null
+    const connectors = input.provider === 'claude' ? this.#d.settings.get('mcp.connectors') : {}
+    if (!sources.length && !Object.keys(connectors).length) return null
     const known = (await this.#definitions(input.project, sources)).filter(d => saved[d.id] && !input.broken.has(d.id))
     const ended = new AbortController()
     const targets: Session['targets'] = new Map()
@@ -156,6 +170,8 @@ export class Mcp {
     const port = await this.#listen()
     return {
       token, failed, close, waiting: () => session.waiting > 0,
+      connectors: Object.entries(connectors).map(([name, { url }]) => ({ name, url })),
+      allow: (name, tool, hints, args) => this.#refusal(session, { id: `hesap:${name}`, name, mode: connectors[name]!.mode }, tool, hints, args, session.signal),
       servers: [...targets].map(([name, t]) => ({
         name, url: `http://127.0.0.1:${port}/${name}`,
         tools: t.tools.map(tool => ({ name: tool.name, description: tool.description ?? tool.title ?? '', schema: tool.inputSchema }))
@@ -169,22 +185,10 @@ export class Mcp {
     if (!tool) return refuse(`"${name}" adlı araç yok.`)
     const event = { type: 'tool', id: newId(), action: 'mcp', target: clip(`${target.name}: ${name} ${JSON.stringify(args)}`, 300) } as const
     input.emit({ ...event, status: 'started' })
-    const key = `${target.id} ${name}`
-    if (!input.trusted.has(key) && mcpVerdict(target.mode, tool.annotations?.readOnlyHint) === 'ask') {
-      const shown = JSON.stringify(args, null, 2)
-      const { approval, answer } = this.#d.permissions.ask({
-        projectId: input.project.id, taskId: input.taskId, action: 'mcp.call', title: `${target.name}: ${name}`,
-        details: [shown.length > maxShown ? `${shown.slice(0, maxShown)}\n… ${shown.length - maxShown} karakter daha var` : shown], risk: tool.annotations?.destructiveHint ? 'high' : 'normal'
-      }, signal)
-      input.asked(approval)
-      session.waiting++
-      const { approved, always } = await answer
-      session.waiting--
-      if (always) input.trusted.add(key)
-      if (!approved) {
-        input.emit({ ...event, status: 'denied' })
-        return refuse('Kullanıcı bu çağrıya izin vermedi. Aynı çağrıyı yineleme; onsuz devam et veya neyin eksik kaldığını söyle.')
-      }
+    const refusal = await this.#refusal(session, target, name, tool.annotations ?? {}, args, signal)
+    if (refusal) {
+      input.emit({ ...event, status: 'denied' })
+      return refuse(refusal)
     }
     try {
       const result = await target.client.callTool({ name, arguments: args }, { signal, timeout: day }) as CallToolResult
@@ -194,6 +198,24 @@ export class Mcp {
       input.emit({ ...event, status: 'failed' })
       return refuse((error as Error).message)
     }
+  }
+
+  /** İzin kapısı: izin varsa null, yoksa modele dönecek yanıt. */
+  async #refusal(session: Session, target: Pick<Target, 'id' | 'name' | 'mode'>, tool: string, hints: ToolHints, args: Record<string, unknown>, signal: AbortSignal) {
+    const { input } = session
+    const key = `${target.id} ${tool}`
+    if (input.trusted.has(key) || mcpVerdict(target.mode, hints.readOnlyHint) === 'allow') return null
+    const shown = JSON.stringify(args, null, 2)
+    const { approval, answer } = this.#d.permissions.ask({
+      projectId: input.project.id, taskId: input.taskId, action: 'mcp.call', title: `${target.name}: ${tool}`,
+      details: [shown.length > maxShown ? `${shown.slice(0, maxShown)}\n… ${shown.length - maxShown} karakter daha var` : shown], risk: hints.destructiveHint ? 'high' : 'normal'
+    }, signal)
+    input.asked(approval)
+    session.waiting++
+    const { approved, always } = await answer
+    session.waiting--
+    if (always) input.trusted.add(key)
+    return approved ? null : 'Kullanıcı bu çağrıya izin vermedi. Aynı çağrıyı yineleme; onsuz devam et veya neyin eksik kaldığını söyle.'
   }
 
   // ── Geçit ───────────────────────────────────────────────────

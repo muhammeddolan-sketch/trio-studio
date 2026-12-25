@@ -70,6 +70,11 @@ export class Providers {
       return Object.fromEntries(found) as Record<ProviderId, Plugin[]>
     })
   }
+  /** Birkaç saniye sürer, kota harcamaz. */
+  async connectors() {
+    const command = this.command('claude')
+    return command ? adapters.claude.connectors!(command) : []
+  }
   quotas() { return providerIds.map(id => this.#quota.get(id)!) }
 
   list(): ProviderInfo[] {

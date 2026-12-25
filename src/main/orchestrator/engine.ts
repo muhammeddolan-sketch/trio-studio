@@ -77,7 +77,7 @@ interface Run {
   copies: Map<string, Promise<void>>
   /** "Bu görevde sorma" denen MCP araçları. */
   trusted: Set<string>
-  /** Bu görevde açılamayan MCP sunucuları. */
+  /** Bu görevde açılamayan MCP sunucuları ve bağlantıları. */
   broken: Set<string>
 }
 
@@ -431,7 +431,7 @@ export class Engine {
       text: buildPrompt({
         agent: this.#d.agents.get(step.agentId), kind: step.kind, request: options.text, projectName: project.name, access, tools, rules,
         memories: settings.get('memory.enabled') ? memory.relevant(project.id, options.text, access === 'none' ? 3 : settings.get('memory.items')) : [],
-        notes: access === 'none' ? null : await this.#d.notes(project, options.text).catch(() => null), ...await this.#skills(run, cwd, tools && access !== 'none'), servers: mcp?.servers ?? [],
+        notes: access === 'none' ? null : await this.#d.notes(project, options.text).catch(() => null), ...await this.#skills(run, cwd, tools && access !== 'none'), servers: mcp?.servers ?? [], connectors: mcp?.connectors.map(c => c.name) ?? [],
         called: mcp ? this.events(task.id).filter(e => e.type === 'tool' && e.data.action === 'mcp' && e.data.status === 'done').slice(-30).map(e => String(e.data.target)) : [],
         history: [...older, ...recent].filter(m => m.id !== reply.id), files: withContent,
         previous: run.task.steps.filter(s => s.status === 'succeeded' && s.stage < step.stage && s.text).map(s => ({ name: s.agentName, text: s.text })),
@@ -518,7 +518,7 @@ export class Engine {
         // Kendi dosya aracı olmayan asistan kopyada açılmaz: agy, açıldığı klasördeki kancaları ve MCP sunucularını sormadan çalıştırıyor.
         const cwd = run.workspace && providers.hasFiles(provider) ? run.workspace.dir : this.#scratch(task.id, step.id)
         mcp = await this.#d.mcp.open({
-          project: run.project, taskId: task.id, signal: abort.signal, trusted: run.trusted, broken: run.broken, emit: live.emit,
+          project: run.project, provider, taskId: task.id, signal: abort.signal, trusted: run.trusted, broken: run.broken, emit: live.emit,
           asked: approval => { this.#approval(approval); if (settings.get('notifications.approval')) this.#d.notify('Onay bekliyor', approval.title, task.projectId) }
         })
         for (const text of mcp?.failed ?? []) this.#event(task.id, 'warning', { text }, step.id)
@@ -571,6 +571,8 @@ export class Engine {
       stop: () => clearTimeout(timer),
       emit: (event: RunEvent) => {
         if (event.type === 'text') { text = event.text; timer ??= setTimeout(flush, 80) }
+        // Aynı bağlantı her adımda kopuktur; görevde bir kez söylenir.
+        if (event.type === 'warning' && !run.broken.has(event.text)) { run.broken.add(event.text); this.#event(run.task.id, 'warning', { text: event.text }, step.id) }
         if (event.type !== 'tool') return
         const data = { action: event.action, target: event.target, status: event.status }
         if (['edit', 'create', 'delete'].includes(event.action)) run.claims.add(event.target)

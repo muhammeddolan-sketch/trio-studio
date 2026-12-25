@@ -2,6 +2,7 @@
 // Kullanım: node cli.mjs <durum.json> <claude|codex|antigravity> …araç argümanları
 import fs from 'node:fs'
 import path from 'node:path'
+import { createInterface } from 'node:readline'
 
 const [stateFile, provider, ...args] = process.argv.slice(2)
 const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'))
@@ -15,6 +16,26 @@ async function stdin() {
   let text = ''
   for await (const chunk of process.stdin) text += chunk
   return text
+}
+
+// Claude hesabına bağlı hizmetler: stdin açık kalır, durum ve izin satır satır konuşulur.
+const linked = provider === 'claude' && args.includes('--input-format')
+const lines = linked && createInterface({ input: process.stdin })[Symbol.asyncIterator]()
+const toolName = (server, tool) => `mcp__claude_ai_${server.replaceAll(' ', '_')}__${tool}`
+async function receive(type) {
+  for (;;) {
+    const { value, done } = await lines.next()
+    if (done) process.exit(0)
+    const x = JSON.parse(value)
+    if (x.type === type) return x
+    const allowed = JSON.parse(args[args.indexOf('--settings') + 1]).allowedMcpServers.map(s => s.serverUrl)
+    const servers = (state.connectors ?? []).filter(c => allowed.includes(c.url) || allowed.includes('https://*'))
+    out({ type: 'control_response', response: { subtype: 'success', request_id: x.request_id, response: {
+      mcpServers: servers.map(({ name, url, status = 'connected', tools }) => ({
+        name: `claude.ai ${name}`, status, source: 'claudeai', config: { type: 'claudeai-proxy', url }, tools: status === 'connected' ? [...Object.entries(tools).map(([name, readOnly]) => ({ name, annotations: { readOnly } })), { name: 'ekran', _meta: { ui: { visibility: ['app'] } } }] : undefined
+      }))
+    } } })
+  }
 }
 
 if (args[0] === '--version') { console.log(`9.9.9 (${provider})`); process.exit(0) }
@@ -42,7 +63,7 @@ if (args[0] === 'app-server') {
   })
   process.stdin.on('end', () => process.exit(0))
 } else {
-  let prompt = await stdin()
+  let prompt = linked ? (await receive('user')).message.content : await stdin()
   if (provider === 'antigravity') prompt = JSON.parse(prompt).message.content
   const request = prompt.split('\n## İstek\n').at(-1)
   const role = prompt.match(/## Rolün: (.+)/)?.[1]
@@ -104,6 +125,17 @@ if (args[0] === 'app-server') {
     log({ mcp: { url: s.url, auth: s.auth, tools: tools.map(t => t.name), instructions: client.getInstructions(), result } })
     say.push(result.content[0].text)
     await client.close()
+  }
+  // [hesap:Bağlantı/araç:{girdi}]: Claude hesabındaki hizmete gider; önce Trio'ya sorar.
+  for (const m of linked ? mark('hesap') : []) {
+    const [, server, tool, input] = m.match(/^([^/]+)\/([^:]+):(.*)$/)
+    const name = toolName(server, tool)
+    out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: m, name, input: JSON.parse(input) }] } })
+    out({ type: 'control_request', request_id: m, request: { subtype: 'can_use_tool', tool_name: name, mcp_server: { name: `claude.ai ${server}`, source: state.source ?? 'claudeai' }, input: JSON.parse(input), tool_use_id: m } })
+    const { behavior, message } = (await receive('control_response')).response.response
+    const content = behavior === 'allow' ? `HESAPTA ÇALIŞTI ${tool}` : message
+    out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: m, is_error: behavior !== 'allow', content }] } })
+    say.push(content)
   }
   const fail = mark('hata').map(m => m.split(':')).find(([p]) => p === provider)?.[1]
   say.push(...mark('metin'))
