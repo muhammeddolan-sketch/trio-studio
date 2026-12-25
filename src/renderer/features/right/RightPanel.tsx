@@ -7,7 +7,9 @@ import { useDebounced, useNow, useQuery } from '../../hooks/use.ts'
 import { call } from '../../lib/api.ts'
 import { activeStatuses, ago, duration, memoryNames, statusNames } from '../../lib/format.ts'
 import { app, currentDraft, editDraft, openConversation, show } from '../../stores/app.ts'
+import { showChat } from '../../stores/files.ts'
 import { ApprovalCard } from '../chat/TaskCard.tsx'
+import { VaultNotes } from './VaultNotes.tsx'
 
 export function RightPanel() {
   const tab = app.use(s => s.rightTab)
@@ -25,7 +27,7 @@ function TeamPanel() {
   const projectId = app.use(s => s.projectId)!
   const draft = app.use(currentDraft)
   const usable = agents.filter(a => a.enabled && (!a.projectIds || a.projectIds.includes(projectId)))
-  const choose = (patch: { agentId?: string; teamId?: string }) => { editDraft({ agentId: null, teamId: null, provider: null, model: null, skip: [], ...patch }); app.set({ page: 'main', overlay: false }); requestAnimationFrame(() => document.getElementById('istek')?.focus()) }
+  const choose = (patch: { agentId?: string; teamId?: string }) => { editDraft({ agentId: null, teamId: null, provider: null, model: null, skip: [], ...patch }); app.set({ overlay: false }); showChat() }
   return <div className="scroll panel-body">
     <div className="section-title"><span>Ekipler</span><IconButton icon="edit" size={13} label="Ekipleri düzenle" onClick={() => show({ kind: 'settings', page: 'teams' })} /></div>
     <button type="button" className="row person" aria-pressed={!draft.teamId && !draft.agentId && !draft.provider} onClick={() => choose({})}><Brand size={13} /><span>Otomatik<small>İsteğe göre en az uzman</small></span></button>
@@ -87,6 +89,7 @@ function MemoryPanel() {
   return <>
     <div className="toolbar"><SearchInput value={query} onChange={setQuery} placeholder="Hafızada ara" /><IconButton icon="plus" label="Kayıt ekle" onClick={() => setAdding(true)} /></div>
     <div className="scroll panel-body">
+      {!query && <VaultNotes />}
       {adding && <MemoryForm onClose={() => setAdding(false)} onSave={(category, content) => attempt(async () => { await call('memory.add', { projectId, category, content }); setAdding(false) })} />}
       {suggested.length > 0 && <><div className="section-title"><span>Öneriler</span></div>{suggested.map(m => <MemoryRow key={m.id} memory={m} />)}</>}
       {suggested.length > 0 && rest.length > 0 && <div className="section-title"><span>Kayıtlar</span></div>}

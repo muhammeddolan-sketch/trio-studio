@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { Change } from '../../src/main/checkpoints/checkpoints.ts'
+import { keepLineEnds, type Change } from '../../src/main/checkpoints/checkpoints.ts'
 import { core, readText, writeFiles } from '../helpers.ts'
 
 const b = (s: string | null) => (s === null ? null : Buffer.from(s))
@@ -25,6 +25,15 @@ test('oluştur, düzenle, sil; sonra görevin tamamını geri al', () => {
   assert.equal(t.checkpoints.get(cp.id).status, 'reverted')
   t.checkpoints.revert(undo!.id)
   assert.equal(readText(t.root, 'a.txt'), 'yeni', 'geri alma da geri alınabilir')
+})
+
+test('satır sonları karışık dosyada dokunulmayan satır kendi sonunu korur', () => {
+  const mixed = 'a\r\nb\nc\r\nd\n'
+  assert.equal(keepLineEnds(mixed, 'a\r\nB\r\nc\r\nd\r\n'), 'a\r\nB\r\nc\r\nd\n', 'düzenleyici hepsini CRLF yapmıştı')
+  assert.equal(keepLineEnds(mixed, 'a\r\nb\r\nc\r\nyeni\r\nd\r\n'), 'a\r\nb\nc\r\nyeni\r\nd\n')
+  assert.equal(keepLineEnds(mixed, 'a\r\nd\r\n'), 'a\r\nd\n')
+  assert.equal(keepLineEnds(mixed, 'a\r\nb\r\nc'), 'a\r\nb\nc')
+  assert.equal(keepLineEnds('a\r\nb\r\n', 'a\nb\n'), 'a\nb\n', 'tek türdeki dosyada düzenleyicinin seçimi geçerlidir')
 })
 
 test('dışarıda değişen dosya ezilmez; ayrı bölge birleşir', () => {

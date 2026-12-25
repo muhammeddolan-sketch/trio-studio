@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { after, before, test } from 'node:test'
+import { openApp, openProject, until, type TestApp } from './app.ts'
+
+let t: TestApp
+before(async () => { t = await openApp({ 'a.txt': 'bir\niki\nüç\n', 'eski.txt': 'aynı içerik\n', 'sil.txt': 'x\n' }); await openProject(t) })
+after(async () => { await t.close() })
+
+const git = (...args: string[]) => execFileSync('git', args, { cwd: t.project, stdio: 'pipe', encoding: 'utf8' }).trim()
+const put = (rel: string, text: string) => fs.writeFileSync(path.join(t.project, rel), text)
+const button = (name: string | RegExp) => t.page.locator('dialog[open]').last().getByRole('button', { name, exact: typeof name === 'string' })
+const openGit = () => t.page.locator('.side-tools').getByRole('button', { name: /^Git: / }).click()
+const commit = async (message: string, count: number) => { await t.page.getByLabel('Commit mesajı').fill(message); await button(`${count} dosyayı commit et`).click(); await until(() => git('log', '-1', '--format=%s') === message) }
+
+test('depo olmayan klasör açıklanır; depo terminalde açılınca kenarda görünür', async () => {
+  const { page } = t
+  assert.equal(await page.locator('.side-tools').getByRole('button', { name: /^Git: / }).count(), 0)
+  await page.keyboard.press('Control+k')
+  await page.getByRole('combobox', { name: 'Ara' }).fill('Git: değişiklikler')
+  await page.getByRole('option').first().click()
+  await page.getByText('Bu klasör bir Git deposu değil').waitFor()
+  await page.keyboard.press('Escape')
+  git('init', '-q', '-b', 'main')
+  git('config', 'user.name', 'T')
+  git('config', 'user.email', 't@e')
+  git('add', 'a.txt', 'eski.txt', 'sil.txt', 'README.md', 'index.html', 'src')
+  git('commit', '-qm', 'ilk')
+  await page.locator('.side-tools').getByRole('button', { name: 'Git: main, 1 değişiklik' }).waitFor()
+})
+
+test('seçili dosyalar commit edilir; gizli dosya işaretsiz gelir ve ayrıca sorulur', async () => {
+  const { page } = t
+  put('a.txt', 'bir\niki değişti\nüç\n')
+  put('yeni.txt', 'yeni\n')
+  git('mv', 'eski.txt', 'tasindi.txt')
+  fs.rmSync(path.join(t.project, 'sil.txt'))
+  await page.locator('.side-tools').getByRole('button', { name: 'Git: main, 5 değişiklik' }).waitFor()
+  await openGit()
+  const files = page.getByRole('navigation', { name: 'Değişen dosyalar' })
+  assert.deepEqual(await files.locator('.change-row').evaluateAll(rows => rows.map(r => r.getAttribute('title'))), ['a.txt', 'sil.txt', 'tasindi.txt', 'yeni.txt', '.env'])
+  await page.locator('.diff', { hasText: 'iki değişti' }).waitFor()
+  await page.getByRole('checkbox', { name: "yeni.txt: commit'e ekle" }).click()
+  await commit('üç dosya', 3)
+  assert.deepEqual(git('show', '--name-status', '--format=', 'HEAD').split('\n').map(l => l.split('\t').join(' ')).sort(), ['D sil.txt', 'M a.txt', 'R100 eski.txt tasindi.txt'])
+  await until(async () => await files.locator('.change-row').count() === 2)
+  assert.equal(await page.getByRole('checkbox', { name: "yeni.txt: commit'e ekle" }).getAttribute('aria-checked') ?? String(await page.getByRole('checkbox', { name: "yeni.txt: commit'e ekle" }).isChecked()), 'false', 'dışarıda bırakılan dosya dışarıda kalır')
+  await page.getByRole('checkbox', { name: "yeni.txt: commit'e ekle" }).click()
+  await page.getByRole('checkbox', { name: ".env: commit'e ekle" }).click()
+  await files.getByRole('button', { name: /\.env/ }).click()
+  await page.getByText('Gizli dosyanın içeriği gösterilmez.').waitFor()
+  await page.getByLabel('Commit mesajı').fill('gizli')
+  await button('2 dosyayı commit et').click()
+  await page.getByText(/anahtar veya parola içeriyor olabilir/).waitFor()
+  await button('Vazgeç').click()
+  assert.equal(git('log', '-1', '--format=%s'), 'üç dosya')
+  await page.getByRole('checkbox', { name: ".env: commit'e ekle" }).click()
+  await commit('yeni', 1)
+  assert.equal(git('status', '--short'), '?? .env')
+})
+
+test('push onaysız gitmez; ilk gönderimde uzak dal açılır', async () => {
+  const { page } = t
+  const remote = path.join(t.dir, 'uzak.git')
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote])
+  assert.equal(await button('Dalı gönder').count(), 0, 'uzak depo yokken düğme de yok')
+  git('remote', 'add', 'origin', remote)
+  await page.keyboard.press('Escape')
+  await openGit()
+  await button('Dalı gönder').click()
+  await page.getByText('git push (origin/main, yeni dal)').waitFor()
+  await button('Vazgeç').click()
+  assert.equal(execFileSync('git', ['branch', '--list'], { cwd: remote, encoding: 'utf8' }), '')
+  await button('Dalı gönder').click()
+  await button('Gönder').click()
+  await until(() => execFileSync('git', ['log', '--format=%s', '--all'], { cwd: remote, encoding: 'utf8' }).startsWith('yeni'))
+  await button('Dalı gönder').waitFor({ state: 'detached' })
+  await page.getByRole('tab', { name: 'Geçmiş' }).click()
+  await page.locator('.commit-row', { hasText: 'üç dosya' }).waitFor()
+  await page.keyboard.press('Escape')
+})
+
+test('çakışma düzenleyicide çözülür, çözülmeden commit açılmaz', async () => {
+  const { page } = t
+  git('switch', '-qc', 'dal')
+  put('a.txt', 'bir\ndaldaki\nüç\n')
+  git('commit', '-qam', 'dal')
+  git('switch', '-q', 'main')
+  put('a.txt', 'bir\nanadaki\nüç\n')
+  git('commit', '-qam', 'ana')
+  assert.throws(() => git('merge', 'dal'))
+  await openGit()
+  await page.getByText('1 dosyada çakışma var').waitFor()
+  await page.getByLabel('Commit mesajı').fill('birleşti')
+  assert.equal(await button('Commit et').isDisabled(), true)
+  await button('Çözüldü').click()
+  await page.getByText(/çakışma işaretleri/).waitFor()
+  await button('Düzenle').click()
+  await page.locator('.view-line', { hasText: '<<<<<<<' }).waitFor()
+  await page.locator('.editor-host .view-lines').click()
+  await page.keyboard.press('Control+a')
+  await page.keyboard.type('bir\nikisi\nüç')
+  await openGit()
+  await page.getByText('1 dosya kaydedilmedi. Git diskteki halini görür.').waitFor()
+  await page.locator('dialog[open]').getByRole('button', { name: 'Kaydet', exact: true }).click()
+  await until(() => fs.readFileSync(path.join(t.project, 'a.txt'), 'utf8').includes('ikisi'))
+  await button('Çözüldü').click()
+  await page.getByText('Birleştirme sürüyor').waitFor()
+  await commit('birleşti', 1)
+  assert.equal(git('log', '-1', '--format=%P').split(' ').length, 2)
+  assert.equal(git('status', '--short'), '?? .env')
+  await page.keyboard.press('Escape')
+  assert.deepEqual(t.errors, [])
+})

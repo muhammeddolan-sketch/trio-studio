@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { after, before, test } from 'node:test'
 import type { CDPSession } from 'playwright-core'
 import { ask, openApp, openProject, resize, type TestApp } from './app.ts'
@@ -12,6 +13,10 @@ let t: TestApp
 let cdp: CDPSession
 before(async () => {
   t = await openApp({ [`src/${long}`]: 'export const x = 1\n' })
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@e', ...args], { cwd: t.project, stdio: 'pipe' })
+  git('init', '-q')
+  git('add', 'README.md')
+  git('commit', '-qm', 'ilk')
   await openProject(t)
   await ask(t, `@Codex ${long} dosyasını düzenle [yaz:src/${long}=${'const uzun = 1; '.repeat(20)}] [sil:README.md]`)
   await t.page.getByText('1 dosya onayını bekliyor').waitFor()
@@ -39,6 +44,8 @@ const inspect = () => t.page.evaluate(() => {
     return box
   }
   for (const e of scope.querySelectorAll('button, textarea, input:not([type=file]), h1, h2')) {
+    // Düzenleyicinin yazı kutusu bilerek görünmez.
+    if (e.closest('.monaco-editor')) continue
     const r = e.getBoundingClientRect()
     if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || !r.width || !r.height) continue
     const box = clip(e)
@@ -46,12 +53,13 @@ const inspect = () => t.page.evaluate(() => {
     if (r.left < box.left - 1 || r.right > box.right + 1) out.push(`yatay taşma: ${name(e)} ${Math.round(r.left)}-${Math.round(r.right)} / ${Math.round(box.left)}-${Math.round(box.right)}`)
     const x = (r.left + r.right) / 2
     const y = (r.top + r.bottom) / 2
-    if (y < box.top || y > box.bottom) continue
+    // Tam sınırda duran denetimde piksel yuvarlaması komşusunu gösterir.
+    if (y < box.top + 1 || y > box.bottom - 1) continue
     const hit = document.elementFromPoint(x, y)
     if (hit && !e.contains(hit) && !hit.contains(e)) out.push(`örtülü: ${name(e)} ← ${name(hit)}`)
   }
-  for (const [selector, min] of [['textarea#istek', 24], ['.chat-scroll', 40], ['.settings > section', 60], ['.diff', 40], ['.dialog-body', 50]] as const) {
-    for (const e of scope.querySelectorAll(selector)) if (e.checkVisibility() && e.getBoundingClientRect().height < min) out.push(`çok kısa: ${selector} ${Math.round(e.getBoundingClientRect().height)}`)
+  for (const [selector, min] of [['textarea#istek', 24], ['.chat-scroll', 40], ['.settings > section', 60], ['.diff', 40], ['.dialog-body', 50], ['.editor-host', 40], ['.stage', 40]] as const) {
+    for (const e of scope.querySelectorAll(selector)) if (e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().height < min) out.push(`çok kısa: ${selector} ${Math.round(e.getBoundingClientRect().height)}`)
   }
   return out
 })
@@ -80,6 +88,16 @@ for (const scale of scales) test(`%${scale * 100} ölçekte sekiz pencere boyutu
     await page.getByRole('button', { name: 'İncele', exact: true }).click()
     await check('fark')
     await page.keyboard.press('Escape')
+    for (const [query, view] of [['Git: değişiklikler', 'git'], ['Önizleme', 'onizleme'], [`src/${long}`, 'dosya']] as const) {
+      await page.keyboard.press(view === 'dosya' ? 'Control+p' : 'Control+k')
+      await page.getByRole('combobox', { name: 'Ara' }).fill(query)
+      await page.getByRole('option').first().click()
+      await page.locator({ git: '.git-head', onizleme: '.stage', dosya: '.view-line' }[view]).first().waitFor()
+      await check(view)
+      if (view === 'git') await page.keyboard.press('Escape')
+    }
+    // Bir sonraki boyut sohbetten başlar.
+    await page.locator('.center-tabs').getByRole('button', { name: 'Sohbet' }).click()
   }
   assert.deepEqual(problems, [])
 })

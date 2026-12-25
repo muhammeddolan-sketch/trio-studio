@@ -40,8 +40,11 @@ export const settingsPages: Record<SettingsPage, { label: string; icon: IconName
   tasks: { label: 'Görevler', icon: 'clipboard', prefix: 'tasks', fields: [
     { key: 'tasks.parallel', label: 'Aynı anda en çok görev', type: 'number', min: 1, max: 6 }, { key: 'tasks.perProvider', label: 'Araç başına en çok çağrı', type: 'number', min: 1, max: 4 },
     { key: 'tasks.timeoutMinutes', label: 'Adım süre sınırı', type: 'number', min: 1, max: 90, unit: 'dk' }, { key: 'tasks.fixRounds', label: 'Denetim hata bulursa düzeltme turu', type: 'number', min: 0, max: 3 }] },
+  editor: { label: 'Düzenleyici', icon: 'edit', prefix: 'editor', fields: [
+    { key: 'editor.fontSize', label: 'Yazı boyutu', type: 'number', min: 9, max: 28, unit: 'px' }, { key: 'editor.wordWrap', label: 'Uzun satırı alta sar', type: 'switch' }] },
   terminal: { label: 'Terminal', icon: 'terminal', prefix: 'terminal', fields: [
     { key: 'terminal.shell', label: 'Kabuk', hint: 'Yeni açılan terminallerde geçerli', type: 'choice', options: [['powershell.exe', 'Windows PowerShell'], ['pwsh.exe', 'PowerShell 7'], ['cmd.exe', 'Komut İstemi']] }, { key: 'terminal.fontSize', label: 'Yazı boyutu', type: 'number', min: 9, max: 28, unit: 'px' }] },
+  obsidian: { label: 'Obsidian', icon: 'layers', prefix: 'obsidian', intro: 'Projenin kasadaki takip sayfasını görevlerde asistana okutur, kararları ve ölçümleri o sayfaya yazar. Kasada AGENTS.md, Bilgi/Kayıt.md ve Projeler klasörü bulunmalıdır.' },
   shortcuts: { label: 'Klavye kısayolları', icon: 'keyboard', prefix: 'shortcuts' },
   notifications: { label: 'Bildirimler', icon: 'bell', prefix: 'notifications', intro: 'Yalnız pencere önde değilken gösterilir.', fields: [{ key: 'notifications.finish', label: 'Görev bitince', type: 'switch' }, { key: 'notifications.approval', label: 'Onay gerekince', type: 'switch' }] },
   storage: { label: 'Depolama ve yedekler', icon: 'database', prefix: 'storage', fields: [{ key: 'storage.checkpointDays', label: 'Geri dönüş noktalarını sakla', type: 'number', min: 1, max: 365, unit: 'gün' }, { key: 'storage.backups', label: 'Saklanan veritabanı yedeği', type: 'number', min: 1, max: 60 }] },

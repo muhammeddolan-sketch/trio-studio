@@ -407,10 +407,17 @@ export type AppEvent =
   | { type: 'quota'; quota: QuotaState }
   | { type: 'providers' }
   | { type: 'files'; projectId: string; dirs: string[] }
+  /** Commit, dal değişimi veya hazırlama: deponun kendi kaydı değişti. */
+  | { type: 'git'; projectId: string }
   | { type: 'index'; status: IndexStatus }
   | { type: 'process'; process: ProcessInfo }
   | { type: 'terminal.data'; id: string; data: string }
   | { type: 'terminal.exit'; id: string; code: number }
-  | { type: 'preview.console'; level: string; text: string }
+  /** Önizlenen sayfa bu bilgisayarın dışına çıkmak istedi; açılmadı. */
+  | { type: 'preview.outside'; url: string }
+  /** Önizlenen sayfaya tıklandı. Uygulamanın penceresi bunu görmez; açık menü bununla kapanır. */
+  | { type: 'preview.press' }
+  /** Odak önizlemedeyken basılan tuş; uygulamanın kısayolları orada da çalışsın diye iletilir. */
+  | { type: 'preview.key'; key: string; code: string; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }
   | { type: 'settings' }
   | { type: 'toast'; kind: 'info' | 'success' | 'error'; text: string }

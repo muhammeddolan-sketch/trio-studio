@@ -24,8 +24,9 @@ test('kısayollar panelleri ve pencereleri açar, Esc kapatır', async () => {
   await page.getByRole('combobox', { name: 'Ara' }).fill('giris.css')
   await page.getByRole('option', { name: /giris\.css/ }).waitFor()
   await page.keyboard.press('Enter')
-  await page.getByRole('heading', { name: 'src/giris.css' }).waitFor()
-  await page.keyboard.press('Escape')
+  await page.getByRole('region', { name: 'src/giris.css' }).locator('.view-line').first().waitFor()
+  await page.keyboard.press('Control+w')
+  await page.locator('.center-tabs').waitFor({ state: 'detached' })
   await page.keyboard.press('Control+,')
   await page.getByRole('heading', { name: 'Ayarlar' }).waitFor()
   await page.keyboard.press('Escape')
@@ -53,13 +54,13 @@ test('simge araması dosyayı o satırda açar', async () => {
   await page.keyboard.press('Control+p')
   await page.getByRole('combobox', { name: 'Ara' }).fill('derindeki')
   await page.getByRole('option', { name: /derindekiIslev/ }).click()
-  const band = page.locator('.source-line')
+  const band = page.locator('.line-mark')
   await band.waitFor()
-  const view = (await page.locator('.source').boundingBox())!
-  const [mark, line] = [(await band.boundingBox())!, (await page.locator('.source code').getByText('derindekiIslev').boundingBox())!]
+  const view = (await page.locator('.editor-host').boundingBox())!
+  const [mark, line] = [(await band.boundingBox())!, (await page.locator('.view-line', { hasText: 'derindekiIslev' }).boundingBox())!]
   assert.ok(mark.y > view.y && mark.y + mark.height < view.y + view.height, 'satır görünür')
   assert.ok(Math.abs(mark.y + mark.height / 2 - line.y - line.height / 2) <= 2, `bant satırın üstünde: ${mark.y} ${line.y}`)
-  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+w')
 })
 
 test('gizli dosya açılmaz ve eklenemez', async () => {

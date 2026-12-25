@@ -39,6 +39,7 @@ export class Files {
   }
 
   read(projectId: string, rel: string): FileContent {
+    if (isSecret(rel)) throw new Error('Gizli dosya. Açılmaz ve asistanlara gönderilmez.')
     const file = this.absolute(projectId, rel)
     const stat = fs.statSync(file, { throwIfNoEntry: false })
     if (!stat?.isFile()) throw new Error('Dosya bulunamadı.')

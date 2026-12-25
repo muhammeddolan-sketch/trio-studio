@@ -1,20 +1,28 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { defaultLayout, type Layout } from '../../shared/constants/settings.ts'
 import { Icon } from '../components/icons.tsx'
 import { Loading } from '../components/ui.tsx'
 import { BottomPanel } from '../features/bottom/BottomPanel.tsx'
 import { ChangeDialog } from '../features/changes/ChangeDialog.tsx'
+import { GitDialog } from '../features/git/GitDialog.tsx'
 import { Chat } from '../features/chat/Chat.tsx'
-import { FileDialog } from '../features/files/FileDialog.tsx'
 import { Palette } from '../features/palette/Palette.tsx'
+import { Preview } from '../features/preview/Preview.tsx'
 import { ProjectDialog, ProjectsDialog, Welcome } from '../features/projects/Projects.tsx'
 import { RightPanel } from '../features/right/RightPanel.tsx'
+import { VaultDialog } from '../features/right/VaultNotes.tsx'
 import { SettingsDialog } from '../features/settings/SettingsDialog.tsx'
 import { Sidebar } from '../features/sidebar/Sidebar.tsx'
 import { useWindow } from '../hooks/use.ts'
+import { call, onEvent } from '../lib/api.ts'
 import { comboFor, comboOf, shortcutIds, type ShortcutId } from '../lib/shortcuts.ts'
 import { app, newChat, saveSetting, show, type Page } from '../stores/app.ts'
+import { chatTab, closeTab, files, previewTab, saveFile, unsavedFiles } from '../stores/files.ts'
+import { CenterTabs } from './CenterTabs.tsx'
 import { Titlebar } from './Titlebar.tsx'
+
+// Düzenleyici yalnız dosya açılınca yüklenir.
+const EditorPane = lazy(() => import('../features/editor/EditorPane.tsx'))
 
 export type Mode = 'wide' | 'mid' | 'narrow'
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, Math.max(min, max)))
@@ -45,6 +53,9 @@ export function Shell() {
   const shortcuts = app.use(s => s.settings.shortcuts)
   const page = app.use(s => s.page)
   const overlay = app.use(s => s.overlay)
+  const tab = files.use(s => s.tab)
+  const preview = files.use(s => s.preview)
+  const unsaved = files.use(s => unsavedFiles(s).length)
   const [drag, setDrag] = useState<Partial<Layout>>({})
   const layout = { ...saved, ...drag }
   const mode: Mode = width >= 1060 ? 'wide' : width >= 720 ? 'mid' : 'narrow'
@@ -69,23 +80,30 @@ export function Shell() {
         else if (!app.get().settings['appearance.layout'].leftOpen) toggle('left', mode)
         requestAnimationFrame(() => document.getElementById('sohbet-ara')?.focus())
       },
-      left: () => toggle('left', mode), right: () => toggle('right', mode), bottom: () => toggle('bottom', mode), focus: () => toggle('focus', mode), settings: () => show({ kind: 'settings', page: 'general' })
+      left: () => toggle('left', mode), right: () => toggle('right', mode), bottom: () => toggle('bottom', mode), focus: () => toggle('focus', mode), settings: () => show({ kind: 'settings', page: 'general' }),
+      save: () => { const { tab, open } = files.get(); if (open[tab]) void saveFile(tab) }, closeTab: () => { const { tab } = files.get(); if (tab !== chatTab) void closeTab(tab) }
     }
     const keys = (event: globalThis.KeyboardEvent) => {
       const combo = comboOf(event)
       if (!combo || document.querySelector('dialog[open]') || (event.target as Element).closest?.('.xterm') && !event.ctrlKey) return
       const id = shortcutIds.find(id => comboFor(id, shortcuts ?? {}) === combo)
-      if (!id) return
+      const inEditor = !!(event.target as Element).closest?.('.monaco-editor')
+      // Düzenleyicinin kendi araması var; öbür kısayollar ondan önce uygulamaya gelir.
+      if (!id || (inEditor && id === 'find')) return
       event.preventDefault()
+      if (inEditor) event.stopPropagation()
       run[id]()
     }
     // Bırakma alanı dışına düşen dosya pencereyi değiştirmesin.
     const block = (event: DragEvent) => event.preventDefault()
-    addEventListener('keydown', keys)
+    const stop = onEvent(e => { if (e.type === 'preview.key') dispatchEvent(new KeyboardEvent('keydown', e)) })
+    addEventListener('keydown', keys, true)
     addEventListener('dragover', block)
     addEventListener('drop', block)
-    return () => { removeEventListener('keydown', keys); removeEventListener('dragover', block); removeEventListener('drop', block) }
+    return () => { stop(); removeEventListener('keydown', keys, true); removeEventListener('dragover', block); removeEventListener('drop', block) }
   }, [mode, shortcuts])
+
+  useEffect(() => { void call('app.unsaved', { count: unsaved }) }, [unsaved])
 
   if (!ready) return <div className="shell"><Titlebar mode={mode} /><Loading label="Açılıyor" /></div>
   const split = (key: 'left' | 'right' | 'bottom', value: number, label: string) => <Splitter key={key} name={key} value={value} label={label} onDrag={v => setDrag({ [key]: v })}
@@ -101,7 +119,12 @@ export function Shell() {
         {(mode === 'narrow' ? visible('left') : left > 0) && <aside className="left"><Sidebar /></aside>}
         {left > 0 && split('left', left, 'Sol panel genişliği')}
         {(mode !== 'narrow' || page === 'main' || page === 'bottom') && <main>
-          {visible('main') && <Chat mode={mode} />}
+          {visible('main') && <><CenterTabs />
+            <div className="center">
+              <div data-off={tab !== chatTab || undefined}><Chat mode={mode} /></div>
+              {preview && <div data-off={tab !== previewTab || undefined}><Preview /></div>}
+              {tab !== chatTab && tab !== previewTab && <Suspense fallback={<Loading />}><EditorPane key={tab} path={tab} /></Suspense>}
+            </div></>}
           {bottom > 0 && split('bottom', bottom, 'Alt panel yüksekliği')}
           {(mode === 'narrow' ? page === 'bottom' : bottom > 0) && <section className="bottom" aria-label="Alt panel"><BottomPanel /></section>}
         </main>}
@@ -120,7 +143,8 @@ function Views() {
     case 'palette': return <Palette key={view.mode} mode={view.mode} />
     case 'projects': return <ProjectsDialog />
     case 'project': return <ProjectDialog />
-    case 'file': return <FileDialog path={view.path} line={view.line} />
+    case 'git': return <GitDialog />
+    case 'vault': return <VaultDialog />
     case 'change': return <ChangeDialog checkpointId={view.checkpointId} fileId={view.fileId} />
     default: return null
   }

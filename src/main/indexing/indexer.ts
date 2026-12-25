@@ -105,8 +105,13 @@ export class Indexer {
     if (!projectId || !project || project.missing) return
     let dirs = new Set<string>()
     let timer: NodeJS.Timeout | undefined
+    let gitTimer: NodeJS.Timeout | undefined
     const watcher = fs.watch(project.path, { recursive: true }, (_, name) => {
       const rel = (name ?? '').replaceAll('\\', '/')
+      if (/^\.git\/(index|HEAD|MERGE_HEAD|packed-refs|refs\/.*(?<!\.lock))$/.test(rel)) {
+        clearTimeout(gitTimer)
+        gitTimer = setTimeout(() => this.#bus.emit({ type: 'git', projectId }), 400)
+      }
       if (isIgnored(rel) || /(^|\/)\.trio-\w+\.tmp$/.test(rel)) return
       dirs.add(rel.includes('/') ? path.posix.dirname(rel) : '')
       clearTimeout(timer)
@@ -117,7 +122,7 @@ export class Indexer {
       }, 400)
     })
     // Bekleyen tarama da iptal edilir: kapanıştan sonra çalışırsa kapalı veritabanına dokunur ve hata penceresi uygulamayı kilitler.
-    const stop = () => { clearTimeout(timer); watcher.close() }
+    const stop = () => { clearTimeout(timer); clearTimeout(gitTimer); watcher.close() }
     watcher.on('error', () => { stop(); if (this.#watch?.stop === stop) this.#watch = null })
     this.#watch = { projectId, path: project.path, stop }
     void this.refresh(projectId)

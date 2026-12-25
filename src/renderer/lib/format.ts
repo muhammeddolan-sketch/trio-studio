@@ -43,5 +43,7 @@ export function bytes(size: number) {
   if (size < 1024 ** 2) return `${(size / 1024).toFixed(size < 10_240 ? 1 : 0)} KB`
   return `${(size / 1024 ** 2).toFixed(1)} MB`
 }
+export const isImage = (file: string) => /\.(png|jpe?g|gif|webp|svg|ico|bmp|avif)$/i.test(file)
+export const isPage = (file: string) => /\.html?$/i.test(file)
 export const baseName = (file: string) => file.slice(file.lastIndexOf('/') + 1)
 export const parentName = (file: string) => file.slice(0, Math.max(0, file.lastIndexOf('/')))

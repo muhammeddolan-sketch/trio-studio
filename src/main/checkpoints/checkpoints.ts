@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { applyPatch, diffLines, structuredPatch, type StructuredPatchHunk } from 'diff'
+import { applyPatch, diffArrays, diffLines, structuredPatch, type StructuredPatchHunk } from 'diff'
 import type { Checkpoint, CheckpointFile } from '../../shared/types/domain.ts'
 import { newId, type Db } from '../database/db.ts'
 import type { Projects } from '../projects/projects.ts'
@@ -32,6 +32,21 @@ export const hashOf = (data: Buffer | null) => (data ? createHash('sha256').upda
 const isBinary = (data: Buffer | null) => !!data && data.subarray(0, 8000).includes(0)
 const asText = (data: Buffer | null) => data?.toString('utf8') ?? ''
 const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+
+/** Düzenleyici satır sonlarını tek türe çevirir. İki türün karıştığı dosyada dokunulmayan satır kendi sonunu korur. */
+export function keepLineEnds(before: string, after: string) {
+  if (!before.includes('\r\n') || !/(^|[^\r])\n/.test(before)) return after
+  const [old, next] = [before.split('\n'), after.split('\n')]
+  const bare = (line: string) => line.replace(/\r$/, '')
+  let [o, n] = [0, 0]
+  return diffArrays(old.map(bare), next.map(bare)).flatMap(part => {
+    if (part.removed) { o += part.value.length; return [] }
+    const [from, at] = [o, n]
+    n += part.value.length
+    if (!part.added) o += part.value.length
+    return part.value.map((_, i) => (part.added || from + i === old.length - 1 || at + i === next.length - 1 ? next[at + i]! : old[from + i]!))
+  }).join('\n')
+}
 
 function lineStats(before: Buffer | null, after: Buffer | null) {
   if (isBinary(before) || isBinary(after) || (before?.length ?? 0) + (after?.length ?? 0) > 1_500_000) return { added: 0, removed: 0 }
@@ -251,7 +266,7 @@ export class Checkpoints {
   save(projectId: string, rel: string, content: string, expectedHash: string | null) {
     const before = this.current(projectId, rel)
     if (hashOf(before) !== expectedHash) throw new Error('Dosya dışarıda değişti. Yeniden yükle veya farkı incele.')
-    const after = Buffer.from(content)
+    const after = Buffer.from(keepLineEnds(asText(before), content))
     if (hashOf(after) !== expectedHash) this.apply(this.create(projectId, { name: `Elle düzenleme: ${path.posix.basename(rel)}`, kind: 'edit' }, [{ path: rel, before, after }]).id)
     return hashOf(after)!
   }

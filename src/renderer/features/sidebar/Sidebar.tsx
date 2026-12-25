@@ -7,6 +7,8 @@ import { useDebounced, useQuery } from '../../hooks/use.ts'
 import { call } from '../../lib/api.ts'
 import { ago, busyStatuses } from '../../lib/format.ts'
 import { app, archiveConversation, archiveProject, closeProject, createProject, currentProject, newChat, openConversation, openProject, pickProject, removeConversation, show } from '../../stores/app.ts'
+import { openPreview } from '../../stores/files.ts'
+import { git } from '../../stores/git.ts'
 import { FileTree } from '../files/FileTree.tsx'
 
 export function Sidebar() {
@@ -21,7 +23,18 @@ export function Sidebar() {
       <button type="button" className="section-head" aria-expanded={filesOpen} onClick={() => setFilesOpen(!filesOpen)}><Icon name="right" size={12} />Dosyalar</button>
       {filesOpen && !project.missing && <FileTree key={project.id} projectId={project.id} />}
     </section>
+    {!project.missing && <Tools />}
   </>
+}
+
+function Tools() {
+  const status = git.use(s => s.status)
+  const changed = status?.files.length ?? 0
+  return <footer className="side-tools">
+    {status?.repo && <button type="button" aria-label={`Git: ${status.branch ?? 'dal dışında'}, ${changed} değişiklik`} onClick={() => show({ kind: 'git' })}><Icon name="branch" size={14} /><span>{status.branch ?? 'dal dışında'}</span>
+      {status.ahead > 0 && <small>↑{status.ahead}</small>}{status.behind > 0 && <small>↓{status.behind}</small>}{changed > 0 && <i className="badge">{changed}</i>}</button>}
+    <button type="button" onClick={() => openPreview()}><Icon name="eye" size={14} /><span>Önizleme</span></button>
+  </footer>
 }
 
 function ProjectSwitcher() {

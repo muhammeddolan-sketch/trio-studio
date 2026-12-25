@@ -54,7 +54,8 @@ export function ChangeDialog({ checkpointId, fileId }: { checkpointId: string; f
   </Dialog>
 }
 
-function DiffView({ diff, off, onToggle }: { diff: Diff; off: Set<number>; onToggle?: (index: number) => void }) {
+const none = new Set<number>()
+export function DiffView({ diff, off = none, onToggle }: { diff: Pick<Diff, 'binary' | 'hunks'>; off?: Set<number>; onToggle?: (index: number) => void }) {
   const hunks = useMemo(() => diff.hunks.map(h => {
     let old = h.oldStart
     let next = h.newStart

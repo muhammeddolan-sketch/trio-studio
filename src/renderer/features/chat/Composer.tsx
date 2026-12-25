@@ -9,6 +9,8 @@ import type { Mode } from '../../layouts/Shell.tsx'
 import { call } from '../../lib/api.ts'
 import { baseName, busyStatuses, kindNames } from '../../lib/format.ts'
 import { addAttachments, addFile, app, attachDropped, currentDraft, currentProject, dropFile, editDraft, send, show } from '../../stores/app.ts'
+import { openFile } from '../../stores/files.ts'
+import { UnsavedHint } from '../files/UnsavedHint.tsx'
 
 const slash: [name: string, hint: string][] = [
   ['plan', 'Uygulamadan önce plan çıkar'], ['fix', 'Hatayı düzelt'], ['review', 'Kodu incele, dosya değiştirme'], ['test', 'Test yaz'], ['design', 'Arayüz önerisi al'],
@@ -135,11 +137,12 @@ export function Composer({ mode }: { mode: Mode }) {
         <ProviderMark id={s.provider} />{s.agentName}{s.blocked && <Icon name="alert" size={12} />}</button> })}
       {!team && steps[0]!.note && <small>{steps[0]!.note}</small>}
     </div>}
+    <UnsavedHint text="Asistan diskteki halini görür." />
     <div className="compose-box">
       {(files.length + suggested.length + attachments.length > 0) && <div className="chips">
         {attachments.map(a => <span key={a.id} className="chip">{a.kind === 'image' ? <img src={`/ek/${a.id}/${encodeURIComponent(a.name)}`} alt="" /> : <Icon name="clip" size={12} />}<span>{a.name}</span><button type="button" aria-label={`${a.name}: çıkar`} onClick={() => editDraft({ attachments: attachments.filter(x => x.id !== a.id) })}><Icon name="close" size={11} /></button></span>)}
         {[...files.map(path => ({ path, reason: 'Elle eklendi', auto: false })), ...suggested.map(f => ({ ...f, auto: true }))].map(f => <span key={f.path} className="chip" data-auto={f.auto || undefined}>
-          <button type="button" className="chip-main" data-tip={`${f.path} · ${f.reason}`} onClick={() => show({ kind: 'file', path: f.path })}><FileIcon name={f.path} /><span>{baseName(f.path)}</span></button>
+          <button type="button" className="chip-main" data-tip={`${f.path} · ${f.reason}`} onClick={() => openFile(f.path)}><FileIcon name={f.path} /><span>{baseName(f.path)}</span></button>
           {f.auto && <button type="button" aria-label={`${baseName(f.path)}: sabitle`} data-tip="Bu görevde kesin kullan" onClick={() => addFile(f.path)}><Icon name="pin" size={11} /></button>}
           <button type="button" aria-label={`${baseName(f.path)}: çıkar`} onClick={() => dropFile(f.path)}><Icon name="close" size={11} /></button></span>)}
       </div>}

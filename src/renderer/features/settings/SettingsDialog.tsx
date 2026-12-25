@@ -1,13 +1,13 @@
-import { useEffect, useState, type KeyboardEvent } from 'react'
+import { useState, type KeyboardEvent } from 'react'
 import { providerIds, providerNames, type Settings } from '../../../shared/constants/settings.ts'
 import type { McpConnector, McpServer, ProviderId } from '../../../shared/types/domain.ts'
 import { Icon, ProviderMark } from '../../components/icons.tsx'
-import { attempt, Button, confirm, Dialog, IconButton, Input, Loading, Select, Switch, toast } from '../../components/ui.tsx'
+import { attempt, Button, confirm, Dialog, IconButton, Input, Loading, NumberField, Select, Switch, toast } from '../../components/ui.tsx'
 import { useQuery } from '../../hooks/use.ts'
 import { call } from '../../lib/api.ts'
 import { bytes, dateTime } from '../../lib/format.ts'
 import { comboFor, comboOf, shortcutDefs, shortcutIds, type ShortcutId } from '../../lib/shortcuts.ts'
-import { app, saveSetting, show, type SettingsPage } from '../../stores/app.ts'
+import { app, currentProject, saveSetting, show, type SettingsPage } from '../../stores/app.ts'
 import { AgentsPage, TeamsPage } from './Agents.tsx'
 import { settingsPages, type Field } from './pages.ts'
 
@@ -26,6 +26,7 @@ export function SettingsDialog({ page }: { page: SettingsPage }) {
         {page === 'teams' && <TeamsPage />}
         {page === 'skills' && <SkillsPage />}
         {page === 'mcp' && <McpPage />}
+        {page === 'obsidian' && <ObsidianPage />}
         {page === 'shortcuts' && <ShortcutsPage />}
         {page === 'storage' && <StoragePage />}
         {page === 'about' && <AboutPage />}
@@ -42,19 +43,6 @@ function FieldRow({ field: f }: { field: Field }) {
     {f.type === 'switch' ? <Switch label={f.label} checked={value as boolean} onChange={save} />
       : f.type === 'choice' ? <Select label={f.label} value={value as string | number} options={f.options.map(([value, label, hint]) => ({ value, label, hint }))} onChange={save} />
         : <NumberField label={f.label} value={value as number} min={f.min} max={f.max} unit={f.unit} onSave={save} />}</div>
-}
-function NumberField({ label, value, min, max, unit, onSave }: { label: string; value: number; min: number; max: number; unit?: string; onSave: (value: number) => void }) {
-  const [text, setText] = useState(String(value))
-  useEffect(() => setText(String(value)), [value])
-  const commit = () => {
-    const next = Math.round(Number(text))
-    if (!text.trim() || !Number.isFinite(next)) { setText(String(value)); return }
-    const fit = Math.max(min, Math.min(max, next))
-    if (fit !== next) toast(`${label}: ${min} ile ${max} arasında olmalı`)
-    setText(String(fit))
-    if (fit !== value) onSave(fit)
-  }
-  return <span className="number"><Input inputMode="numeric" aria-label={label} value={text} onChange={e => setText(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === 'Enter') commit() }} />{unit && <small>{unit}</small>}</span>
 }
 
 const guides: Record<ProviderId, string> = { claude: 'https://code.claude.com/docs/en/setup', codex: 'https://developers.openai.com/codex/cli/', antigravity: 'https://antigravity.google/docs/cli/install' }
@@ -157,6 +145,27 @@ function McpRow({ server: m }: { server: McpServer }) {
       : state.error ? <small className="error-text">{state.error} <button type="button" className="link" onClick={retry}>Yeniden dene</button></small>
       : <small>{state.tools} araç, {state.reads} tanesi yalnız okur · Codex ve Antigravity'de her isteğe yaklaşık {state.tokens.toLocaleString('tr-TR')} token ekler{state.signedIn && <> <button type="button" className="link" onClick={logout}>Oturumu sil</button></>}</small>)}</span>
     <Select label={m.name} value={m.mode} options={mcpModes} onChange={mode => void attempt(async () => { await call('mcp.mode', { projectId, id: m.id, mode }) })} /></div>
+}
+
+function ObsidianPage() {
+  const project = app.use(currentProject)
+  const vault = app.use(s => s.settings['obsidian.vault'])
+  const [data] = useQuery(async () => ({ ...await call('obsidian.status'), suggested: project ? await call('obsidian.suggest', { projectId: project.id }) : null }), [vault, project?.id])
+  if (!data) return <Loading />
+  const linked = project?.settings.obsidianPage ?? null
+  const link = (obsidianPage: string | null) => attempt(() => call('projects.update', { id: project!.id, settings: { obsidianPage } }))
+  return <>
+    <FieldRow field={{ key: 'obsidian.enabled', label: 'Kasayı kullan', type: 'switch' }} />
+    <div className="setting"><span>Kasa klasörü<small className={vault && !data.ready ? 'error-text' : 'path'} title={vault ?? undefined}>{vault && !data.ready ? data.problem : vault ?? 'Seçilmedi'}</small></span>
+      <Button small icon="folder" onClick={() => attempt(async () => { await call('obsidian.pick') })}>{vault ? 'Değiştir' : 'Klasör seç'}</Button></div>
+    {project && data.ready && <div className="setting"><span>Takip sayfası<small>{project.name} projesi için</small>
+      {!linked && data.suggested && <small>Aynı adlı sayfa var: <button type="button" className="link" onClick={() => link(data.suggested)}>{data.suggested} sayfasını bağla</button></small>}
+      {!data.pages.length && <small className="error-text">Projeler klasöründe tip: proje taşıyan sayfa yok</small>}</span>
+      <Select label="Projenin sayfası" value={linked} onChange={link} options={[{ value: null as string | null, label: 'Bağlı değil' },
+        ...(linked && !data.pages.some(p => p.name === linked) ? [{ value: linked as string | null, label: linked, hint: 'Kasada bulunamadı' }] : []), ...data.pages.map(p => ({ value: p.name as string | null, label: p.name, hint: p.status }))]} /></div>}
+    <FieldRow field={{ key: 'obsidian.autoWrite', label: 'Kabul edilen kararları sormadan yaz', hint: 'Kapalıyken Hafıza panelinde onayını bekler', type: 'switch' }} />
+    <FieldRow field={{ key: 'obsidian.qmd', label: 'Görevlerde kasada ara', hint: 'qmd kuruluysa en ilgili iki bilgi göreve eklenir', type: 'switch' }} />
+  </>
 }
 
 function ShortcutsPage() {

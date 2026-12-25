@@ -3,6 +3,8 @@ import type { Agent, AppEvent, Approval, Attachment, Checkpoint, Conversation, I
 import { attempt, confirm, prompt, toast } from '../components/ui.tsx'
 import { call, dropFiles, onEvent } from '../lib/api.ts'
 import { activeStatuses, dateTime } from '../lib/format.ts'
+import { chatTab, files, filesChanged, leaveFiles, showChat } from './files.ts'
+import { git, refreshGit } from './git.ts'
 import { createStore } from './store.ts'
 
 export interface Draft {
@@ -19,10 +21,10 @@ export interface Draft {
 export const emptyDraft: Draft = { text: '', files: [], excluded: [], attachments: [], teamId: null, agentId: null, provider: null, model: null, skip: [] }
 
 export type SettingsPage =
-  | 'general' | 'appearance' | 'providers' | 'agents' | 'teams' | 'quota' | 'memory' | 'index' | 'permissions' | 'skills' | 'mcp' | 'tasks' | 'terminal' | 'shortcuts' | 'notifications' | 'storage' | 'about'
+  | 'general' | 'appearance' | 'providers' | 'agents' | 'teams' | 'quota' | 'memory' | 'index' | 'permissions' | 'skills' | 'mcp' | 'tasks' | 'editor' | 'terminal' | 'obsidian' | 'shortcuts' | 'notifications' | 'storage' | 'about'
 export type View =
   | { kind: 'settings'; page: SettingsPage } | { kind: 'palette'; mode: 'commands' | 'files' } | { kind: 'projects' } | { kind: 'project' }
-  | { kind: 'file'; path: string; line?: number } | { kind: 'change'; checkpointId: string; fileId?: number } | null
+  | { kind: 'change'; checkpointId: string; fileId?: number } | { kind: 'git' } | { kind: 'vault' } | null
 export type Page = 'left' | 'main' | 'right' | 'bottom'
 
 interface State {
@@ -76,12 +78,15 @@ export async function saveSetting<K extends SettingKey>(key: K, value: Settings[
 // ── Proje ─────────────────────────────────────────────────────
 const refreshProjects = async () => set({ projects: await call('projects.list') })
 export async function openProject(id: string) {
+  if (!await leaveFiles()) return
   await attempt(async () => {
     await flushDraft()
     const project = await call('projects.open', { id })
     // Liste önce yenilenir: kimlik listede yokken çizim yapılırsa ekran çöker.
     await refreshProjects()
     set({ projectId: project.id, conversationId: null, conversations: [], messages: [], tasks: [], checkpoints: [], approvals: [], processes: [], events: {}, texts: {}, index: null, page: 'main', overlay: false })
+    git.set({ status: null, error: null })
+    void refreshGit()
     const [conversations, tasks, checkpoints, approvals, processes, index] = await Promise.all([
       call('conversations.list', { projectId: id }), call('tasks.list', { projectId: id }), call('checkpoints.list', { projectId: id }),
       call('approvals.list'), call('processes.list', { projectId: id }), call('index.status', { projectId: id })
@@ -93,12 +98,19 @@ export async function openProject(id: string) {
     else if (!project.archivedAt) await newChat()
   })
 }
+/** Terminal alt paneldedir; dar pencerede kendi sayfasında açılır. */
+export function openTerminal() {
+  set({ bottomTab: 'terminal', page: 'bottom', view: null })
+  const layout = get().settings['appearance.layout']
+  if (!layout.bottomOpen) void saveSetting('appearance.layout', { ...layout, bottomOpen: true })
+}
 export const pickProject = () => attempt(async () => { const project = await call('projects.pick'); if (project) await openProject(project.id) })
 export async function createProject() {
   const name = await prompt({ title: 'Yeni proje', text: 'Bu adla boş bir klasör oluşturulur. Sonraki adımda yerini seçersin.', label: 'Proje adı', action: 'Yer seç' })
   if (name) await attempt(async () => { const project = await call('projects.create', { name }); if (project) await openProject(project.id) })
 }
 export async function closeProject() {
+  if (!await leaveFiles()) return
   await flushDraft()
   await attempt(() => call('projects.close'))
   set({ projectId: null, conversationId: null, conversations: [], messages: [], tasks: [], checkpoints: [], approvals: [], processes: [], index: null })
@@ -109,7 +121,7 @@ export async function archiveProject(project: Project) {
     title: `"${project.name}" arşivlensin mi?`, action: running ? 'Görevleri durdur ve arşivle' : 'Arşivle', danger: !!running,
     text: `${running ? `Süren ${running} görev durdurulur. ` : ''}Klasör ve dosyalar yerinde kalır. Sohbetler, hafıza ve geri dönüş noktaları saklanır.`
   })
-  if (!yes) return
+  if (!yes || (get().projectId === project.id && !await leaveFiles())) return
   await attempt(async () => {
     await call('projects.archive', { id: project.id, cancelTasks: true })
     if (get().projectId === project.id) await closeProject()
@@ -121,6 +133,7 @@ export const relinkProject = (id: string) => attempt(async () => { if (await cal
 export async function openConversation(id: string) {
   await flushDraft()
   const conversation = get().conversations.find(c => c.id === id)
+  files.set({ tab: chatTab })
   set(s => ({
     conversationId: id, messages: [], more: false, loading: true, page: 'main',
     drafts: s.drafts[id] ? s.drafts : { ...s.drafts, [id]: { ...emptyDraft, text: conversation?.draft ?? '' } }
@@ -143,12 +156,12 @@ export async function newChat() {
   if (!projectId) return
   // Hiç mesaj almamış sohbetin tarihi oluşturulduğu andaki gibi kalır.
   const unused = conversations.find(c => !c.archivedAt && c.autoTitle && c.updatedAt === c.createdAt && !(drafts[c.id]?.text ?? c.draft))
-  if (unused && unused.id === conversationId && !messages.length) { set({ page: 'main' }); document.getElementById('istek')?.focus(); return }
+  if (unused && unused.id === conversationId && !messages.length) return showChat()
   const created = unused ?? await attempt(() => call('conversations.create', { projectId }))
   if (!created) return
   if (!unused) await refreshConversations(projectId)
   await openConversation(created.id)
-  document.getElementById('istek')?.focus()
+  showChat()
 }
 async function refreshConversations(projectId: string) {
   const conversations = await call('conversations.list', { projectId })
@@ -199,6 +212,12 @@ export function editDraft(patch: Partial<Draft>) {
   draftTimer = window.setTimeout(() => void flushDraft(), 500)
 }
 export const currentDraft = (s: State) => (s.conversationId && s.drafts[s.conversationId]) || emptyDraft
+/** Metni taslağa alıntı olarak ekler ve sohbete geçer. */
+export function quote(title: string, text: string) {
+  const fence = '`'.repeat(Math.max(3, ...[...text.matchAll(/`{3,}/g)].map(m => m[0].length + 1)))
+  editDraft({ text: `${currentDraft(get()).text}\n\n${title}:\n\n${fence}\n${text}\n${fence}\n\n`.trimStart() })
+  showChat()
+}
 export function addFile(path: string) {
   const draft = currentDraft(get())
   if (!draft.files.includes(path)) editDraft({ files: [...draft.files, path].slice(-60), excluded: draft.excluded.filter(p => p !== path) })
@@ -289,6 +308,8 @@ function handle(event: AppEvent) {
     case 'checkpoint':
       if (event.projectId === projectId) void call('checkpoints.list', { projectId }).then(checkpoints => { if (get().projectId === projectId) set({ checkpoints }) })
       return
+    case 'files': if (event.projectId === projectId) { filesChanged(event.dirs); void refreshGit() } return
+    case 'git': if (event.projectId === projectId) void refreshGit(); return
     case 'agents': return void call('agents.list').then(set)
     case 'quota': return set(s => ({ quotas: upsert(s.quotas, event.quota, q => q.provider === event.quota.provider) }))
     case 'providers': return void call('providers.list').then(providers => set({ providers }))

@@ -6,6 +6,7 @@ import { call } from '../../lib/api.ts'
 import { baseName, parentName } from '../../lib/format.ts'
 import { comboFor, type ShortcutId } from '../../lib/shortcuts.ts'
 import { app, createProject, newChat, openConversation, openProject, pickProject, show, type SettingsPage } from '../../stores/app.ts'
+import { openFile, openPreview } from '../../stores/files.ts'
 import { settingsPages } from '../settings/pages.ts'
 
 interface Item { key: string; label: string; hint?: string; icon?: IconName; file?: string; combo?: string; run: () => void }
@@ -19,12 +20,13 @@ export function Palette({ mode }: { mode: 'commands' | 'files' }) {
   const [symbols] = useQuery(async () => (mode === 'files' && projectId && text.length > 1 ? call('files.symbols', { projectId, query: text }) : []), [text, projectId, mode])
   const items = useMemo<Item[]>(() => {
     if (mode === 'files') return [
-      ...(files ?? []).slice(0, 40).map(f => ({ key: f.path, label: baseName(f.path), hint: parentName(f.path), file: f.path, run: () => show({ kind: 'file', path: f.path }) })),
-      ...(symbols ?? []).slice(0, 20).map(s => ({ key: `${s.path}:${s.line}:${s.name}`, label: s.name, hint: `${s.path}:${s.line}`, icon: 'layers' as const, run: () => show({ kind: 'file', path: s.path, line: s.line }) }))
+      ...(files ?? []).slice(0, 40).map(f => ({ key: f.path, label: baseName(f.path), hint: parentName(f.path), file: f.path, run: () => openFile(f.path) })),
+      ...(symbols ?? []).slice(0, 20).map(s => ({ key: `${s.path}:${s.line}:${s.name}`, label: s.name, hint: `${s.path}:${s.line}`, icon: 'layers' as const, run: () => openFile(s.path, s.line) }))
     ]
     const combo = (id: ShortcutId) => comboFor(id, settings.shortcuts)
     const all: Item[] = [
       ...(projectId ? [{ key: 'new', label: 'Yeni sohbet', icon: 'plus' as const, combo: combo('newChat'), run: () => void newChat() }, { key: 'files', label: 'Dosya ara', icon: 'search' as const, combo: combo('files'), run: () => show({ kind: 'palette', mode: 'files' }) },
+        { key: 'git', label: 'Git: değişiklikler ve commit', icon: 'branch' as const, run: () => show({ kind: 'git' }) }, { key: 'preview', label: 'Önizleme', icon: 'eye' as const, run: () => openPreview() },
         { key: 'project', label: 'Proje ayarları', icon: 'settings' as const, run: () => show({ kind: 'project' }) }] : []),
       { key: 'open', label: 'Klasör aç', icon: 'folder', run: () => void pickProject() }, { key: 'create', label: 'Yeni proje', icon: 'folderPlus', run: () => void createProject() },
       ...conversations.filter(c => !c.archivedAt).map(c => ({ key: c.id, label: c.title, hint: 'Sohbet', icon: 'chat' as const, run: () => void openConversation(c.id) })),

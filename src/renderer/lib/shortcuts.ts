@@ -1,6 +1,6 @@
 export const shortcutDefs = {
   newChat: ['Yeni sohbet', 'Ctrl+N'], palette: ['Komut paleti', 'Ctrl+K'], files: ['Dosya ara', 'Ctrl+P'], find: ['Sohbetlerde ara', 'Ctrl+F'],
-  left: ['Sol panel', 'Ctrl+B'], right: ['Sağ panel', 'Ctrl+Shift+B'], bottom: ['Alt panel', 'Ctrl+J'], focus: ['Yalnız sohbet', 'Ctrl+Shift+F'], settings: ['Ayarlar', 'Ctrl+,']
+  left: ['Sol panel', 'Ctrl+B'], right: ['Sağ panel', 'Ctrl+Shift+B'], bottom: ['Alt panel', 'Ctrl+J'], focus: ['Yalnız sohbet', 'Ctrl+Shift+F'], save: ['Dosyayı kaydet', 'Ctrl+S'], closeTab: ['Sekmeyi kapat', 'Ctrl+W'], settings: ['Ayarlar', 'Ctrl+,']
 } as const satisfies Record<string, readonly [string, string]>
 export type ShortcutId = keyof typeof shortcutDefs
 export const shortcutIds = Object.keys(shortcutDefs) as ShortcutId[]

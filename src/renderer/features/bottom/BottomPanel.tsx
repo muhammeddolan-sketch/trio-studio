@@ -6,6 +6,7 @@ import { useNow } from '../../hooks/use.ts'
 import { call } from '../../lib/api.ts'
 import { ago, duration } from '../../lib/format.ts'
 import { app, currentDraft, editDraft, openConversation, revert, show } from '../../stores/app.ts'
+import { showChat } from '../../stores/files.ts'
 import { Lines } from '../chat/TaskCard.tsx'
 
 const Terminal = lazy(() => import('./Terminal.tsx'))
@@ -41,7 +42,7 @@ function ProcessList({ items }: { items: ProcessInfo[] }) {
     <div className="row process">{!p.finishedAt ? <span className="spinner" /> : <Icon name={p.exitCode === 0 ? 'check' : 'alert'} />}
       <button type="button" className="row-main" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}><span className="grow"><code>{p.command}</code><small>{duration((p.finishedAt ?? now) - p.startedAt)}{p.exitCode !== null && ` · çıkış kodu ${p.exitCode}`}</small></span></button>
       {!p.finishedAt && <Button small icon="stop" onClick={() => attempt(() => call('processes.stop', { id: p.id }))}>Durdur</Button>}
-      {!!p.exitCode && <Button small onClick={() => { editDraft({ text: `/fix \`${p.command}\` komutu başarısız oldu (kod ${p.exitCode}):\n\n\`\`\`\n${p.output.slice(-4000).trim()}\n\`\`\`\n\n${currentDraft(app.get()).text}`.trim() }); app.set({ page: 'main' }) }}>Asistana sor</Button>}
+      {!!p.exitCode && <Button small onClick={() => { editDraft({ text: `/fix \`${p.command}\` komutu başarısız oldu (kod ${p.exitCode}):\n\n\`\`\`\n${p.output.slice(-4000).trim()}\n\`\`\`\n\n${currentDraft(app.get()).text}`.trim() }); showChat() }}>Asistana sor</Button>}
     </div>
     {(open === p.id || (!p.finishedAt && open === null)) && <pre className="output" tabIndex={0}>{p.output || 'Çıktı yok'}</pre>}</div>)}</div>
 }

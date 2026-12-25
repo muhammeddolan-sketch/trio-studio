@@ -6,7 +6,8 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { Git, parseStatus } from '../../src/main/integrations/git.ts'
 import { Obsidian, plainNote, updatePage } from '../../src/main/integrations/obsidian.ts'
-import { findServers, isLocalUrl } from '../../src/main/integrations/preview.ts'
+import { findServers } from '../../src/main/integrations/preview.ts'
+import { isLocalUrl } from '../../src/shared/text.ts'
 import { Terminals } from '../../src/main/integrations/terminal.ts'
 import { Permissions } from '../../src/main/permissions/permissions.ts'
 import { Attachments } from '../../src/main/services/attachments.ts'
@@ -75,7 +76,8 @@ test('Git: durum, fark, seçili dosyayla commit, üst depo görünmez', async ()
   const s = await Git.status(t.root)
   assert.equal(s.branch, 'main')
   assert.deepEqual(s.files.map(f => [f.path, f.code]).sort(), [['--force', 'untracked'], ['a.txt', 'modified'], ['türkçe ad.txt', 'untracked']])
-  assert.match(await Git.diff(t.root, 'a.txt'), /-a\n\+b/)
+  assert.deepEqual((await Git.diff(t.root, 'a.txt')).hunks.map(h => h.lines), [['-a', '+b']])
+  assert.deepEqual((await Git.diff(t.root, '--force')).hunks[0]!.lines, ['+x', '\\ No newline at end of file'])
   await Git.commit(t.root, ['--force', 'türkçe ad.txt'], 'ikinci\n\ngövde')
   assert.deepEqual((await Git.log(t.root)).map(c => c.subject), ['ikinci', 'ilk'])
   assert.deepEqual((await Git.status(t.root)).files.map(f => f.path), ['a.txt'])
@@ -83,6 +85,62 @@ test('Git: durum, fark, seçili dosyayla commit, üst depo görünmez', async ()
   fs.mkdirSync(path.join(t.root, 'alt'))
   assert.equal((await Git.status(path.join(t.root, 'alt'))).repo, false)
   assert.equal(parseStatus('u UU N... 1 2 3 4 a b c d.txt\0').files[0]!.code, 'conflict')
+})
+
+test('Git: silinen, adı değişen ve gizli dosya; çakışma; yeni dalın gönderilmesi', async () => {
+  const t = core({ 'a.txt': 'a\nb\nc\nd\n', 'sil.txt': '1\n', 'sil2.txt': '2\n' })
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe', encoding: 'utf8' })
+  const identity = (dir: string) => { git(dir, 'config', 'user.name', 'T'); git(dir, 'config', 'user.email', 't@e') }
+  git(t.root, 'init', '-q', '-b', 'main')
+  identity(t.root)
+  await Git.commit(t.root, ['a.txt', 'sil.txt', 'sil2.txt'], 'ilk')
+  assert.equal((await Git.status(t.root)).target, null)
+  await assert.rejects(Git.push(t.root), /Uzak depo/)
+
+  fs.mkdirSync(path.join(t.root, 'yeni'))
+  git(t.root, 'mv', 'a.txt', 'yeni/b.txt')
+  git(t.root, 'rm', '-q', 'sil.txt')
+  fs.rmSync(path.join(t.root, 'sil2.txt'))
+  writeFiles(t.root, { '.env': 'GIZLI=1\n', 'yeni/b.txt': 'a\nb\nc\nd\ne\n' })
+  fs.mkdirSync(path.join(t.root, 'ic'))
+  git(path.join(t.root, 'ic'), 'init', '-q')
+  writeFiles(t.root, { 'ic/x.txt': 'x' })
+  const { files } = await Git.status(t.root)
+  assert.deepEqual(files.map(f => [f.path, f.code, f.from, f.secret]).sort(), [['.env', 'untracked', undefined, true], ['sil.txt', 'deleted', undefined, false], ['sil2.txt', 'deleted', undefined, false], ['yeni/b.txt', 'renamed', 'a.txt', false]])
+  await assert.rejects(Git.diff(t.root, '.env'), /Gizli/)
+  assert.deepEqual((await Git.diff(t.root, 'yeni/b.txt', 'a.txt')).hunks.flatMap(h => h.lines.filter(l => l[0] !== ' ')), ['+e'])
+  await Git.commit(t.root, ['sil.txt', 'sil2.txt', 'yeni/b.txt'], 'taşındı')
+  assert.deepEqual((await Git.status(t.root)).files.map(f => f.path), ['.env'])
+  assert.equal(git(t.root, 'ls-tree', '-r', '--name-only', 'HEAD').trim(), 'yeni/b.txt')
+
+  const remote = path.join(t.dir, 'uzak.git')
+  const other = path.join(t.dir, 'baska')
+  git(t.dir, 'init', '-q', '--bare', '-b', 'main', remote)
+  git(t.root, 'remote', 'add', 'origin', remote)
+  assert.deepEqual([(await Git.status(t.root)).upstream, (await Git.status(t.root)).target], [null, 'origin/main'])
+  await Git.push(t.root)
+  assert.deepEqual([(await Git.status(t.root)).upstream, (await Git.status(t.root)).ahead], ['origin/main', 0])
+  git(t.dir, 'clone', '-q', remote, other)
+  identity(other)
+  writeFiles(other, { 'yeni/b.txt': 'a\nb\nöteki\nd\ne\n', 'baska.txt': '1\n' })
+  await Git.commit(other, ['yeni/b.txt', 'baska.txt'], 'öteki')
+  await Git.push(other)
+
+  writeFiles(t.root, { 'yeni/b.txt': 'a\nb\nbenim\nd\ne\n' })
+  await Git.commit(t.root, ['yeni/b.txt'], 'benim')
+  await assert.rejects(Git.push(t.root), /git pull/)
+  assert.throws(() => git(t.root, 'pull', '-q', '--no-rebase'))
+  const merging = await Git.status(t.root)
+  assert.deepEqual([merging.merging, merging.files.find(f => f.path === 'yeni/b.txt')?.code], [true, 'conflict'])
+  await assert.rejects(Git.commit(t.root, ['baska.txt'], 'm'), /Çakışan/)
+  await assert.rejects(Git.resolve(t.root, 'yeni/b.txt'), /işaretleri/)
+  writeFiles(t.root, { 'yeni/b.txt': 'a\nb\nikisi\nd\ne\n' })
+  await Git.resolve(t.root, 'yeni/b.txt')
+  await Git.commit(t.root, ['yeni/b.txt'], 'birleşti')
+  const done = await Git.status(t.root)
+  assert.deepEqual([done.merging, done.ahead, done.behind, done.files.map(f => f.path)], [false, 2, 0, ['.env']])
+  await Git.push(t.root)
+  assert.equal(git(remote, 'log', '-1', '--format=%s').trim(), 'birleşti')
 })
 
 test('terminal gerçek kabukta proje klasöründe açılır', async () => {

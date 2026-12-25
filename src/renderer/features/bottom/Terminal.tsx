@@ -6,7 +6,7 @@ import type { Output } from '../../lib/api.ts'
 import { attempt, Button, Empty, IconButton } from '../../components/ui.tsx'
 import { call, onEvent } from '../../lib/api.ts'
 import { comboFor, comboOf, shortcutIds } from '../../lib/shortcuts.ts'
-import { app, currentDraft, editDraft } from '../../stores/app.ts'
+import { app, quote } from '../../stores/app.ts'
 
 type Info = Output<'terminal.list'>[number]
 
@@ -58,5 +58,5 @@ function Screen({ id }: { id: string }) {
     term.focus()
     return () => { observer.disconnect(); off(); term.dispose() }
   }, [id, fontSize])
-  return <><div ref={ref} className="terminal-screen" />{selection.trim() && <Button small className="terminal-ask" onClick={() => { editDraft({ text: `${currentDraft(app.get()).text}\n\nTerminal çıktısı:\n\n\`\`\`\n${selection.slice(0, 8000)}\n\`\`\`\n\n`.trimStart() }); document.getElementById('istek')?.focus() }}>Seçimi asistana gönder</Button>}</>
+  return <><div ref={ref} className="terminal-screen" />{selection.trim() && <Button small className="terminal-ask" onClick={() => quote('Terminal çıktısı', selection.slice(0, 8000))}>Seçimi asistana gönder</Button>}</>
 }

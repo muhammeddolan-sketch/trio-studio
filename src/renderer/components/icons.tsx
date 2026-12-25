@@ -2,7 +2,7 @@ import type { ProviderId } from '../../shared/types/domain.ts'
 
 const paths = {
   plus: 'M12 5v14M5 12h14', close: 'M6 6l12 12M18 6 6 18', check: 'M5 12.5 10 17.5 19 7', minus: 'M5 12h14',
-  down: 'm6 9 6 6 6-6', right: 'm9 6 6 6-6 6', search: 'M17.5 11a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0ZM16 16l4.5 4.5',
+  back: 'M19 12H5M11 6l-6 6 6 6', camera: 'M4 8h3.500L9 5.500h6L16.500 8H20v11H4ZM15 13.200a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z', down: 'm6 9 6 6 6-6', right: 'm9 6 6 6-6 6', search: 'M17.5 11a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0ZM16 16l4.5 4.5',
   more: 'M5 12h.01M12 12h.01M19 12h.01', send: 'M12 19V5M6 11l6-6 6 6', stop: 'M8 8h8v8H8z', arrowDown: 'M12 5v14M6 13l6 6 6-6',
   folder: 'M3 7a2 2 0 0 1 2-2h4.5l2 2.5H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z', folderPlus: 'M3 7a2 2 0 0 1 2-2h4.5l2 2.5H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM12 10.5v5M9.5 13h5',
   file: 'M6 3h8l5 5v13H6ZM14 3v5h5', filePlus: 'M6 3h8l5 5v13H6ZM14 3v5h5M12.5 12v5M10 14.5h5', clip: 'm20 11.5-8.2 8.2a5 5 0 0 1-7-7l8.4-8.4a3.3 3.3 0 0 1 4.7 4.7l-8.4 8.3a1.7 1.7 0 0 1-2.4-2.4l7.6-7.5',

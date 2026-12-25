@@ -3,10 +3,6 @@ import http from 'node:http'
 export interface LocalServer { url: string; title: string }
 const common = [3000, 3001, 4173, 4200, 4321, 5000, 5173, 5174, 5500, 8000, 8080, 8081, 8888, 1420, 1313]
 
-export const isLocalUrl = (value: string) => {
-  try { const u = new URL(value); return /^https?:$/.test(u.protocol) && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname) && !u.username } catch { return false }
-}
-
 const probe = (port: number) => new Promise<LocalServer | null>(resolve => {
   const url = `http://localhost:${port}`
   const request = http.get(url, { timeout: 700, headers: { accept: 'text/html' } }, response => {

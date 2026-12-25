@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { settingDefs, type SettingKey } from '../../shared/constants/settings.ts'
 import { s, type Schema } from '../../shared/schemas/schema.ts'
+import { pageUrl } from '../../shared/text.ts'
 import type { Attachment, MemoryCategory } from '../../shared/types/domain.ts'
 import type { AgentInput, TeamInput } from '../agents/agents.ts'
 import { listBackups } from '../database/db.ts'
@@ -18,8 +19,11 @@ export interface Desktop {
   reveal: (file: string) => void
   openFolder: (dir: string) => void
   openExternal: (url: string) => void
-  capture: (area: { x: number; y: number; width: number; height: number }) => Promise<Buffer>
+  /** Önizlenen sayfanın görüntüsü. */
+  capture: () => Promise<Buffer>
   info: () => { version: string; electron: string; node: string; packaged: boolean }
+  /** Kaydedilmemiş dosya sayısı; pencere kapanırken sorulur. */
+  unsaved: (count: number) => void
   restart: () => void
 }
 
@@ -61,6 +65,7 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
       if (!/^https?:\/\//i.test(url)) throw new Error('Yalnızca web adresi açılabilir.')
       desktop.openExternal(url)
     }),
+    'app.unsaved': h(s.object({ count: s.int(0, 10_000) }), ({ count }) => desktop.unsaved(count)),
     'app.stats': h(s.none(), () => {
       const week = Date.now() - 7 * 86_400_000
       const count = (sql: string, ...p: number[]) => studio.db.get<{ n: number }>(sql, ...p)!.n
@@ -192,10 +197,11 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
     }), ({ id, ...patch }) => {
       const before = memory.get(id)
       const next = memory.update(id, patch)
-      // Kabul edilen karar, kasa bağlıysa ve otomatik yazma açıksa takip sayfasına da gider.
-      if (before.status === 'suggested' && next.status === 'active' && next.category === 'decision' && settings.get('obsidian.enabled') && settings.get('obsidian.autoWrite')) {
+      // Kabul edilen karar, kasa bağlıysa takip sayfasına da gider: otomatik yazma kapalıyken onay bekler.
+      if (before.status === 'suggested' && next.status === 'active' && next.category === 'decision' && settings.get('obsidian.enabled')) {
         const project = projects.get(next.projectId)
-        if (project.settings.obsidianPage) obsidian.queue(project, 'decision', next.content)
+        // Karar hafızaya girdi; kasa onu kabul etmezse (uzun, kodlu, sayfa taşınmış) yalnız bu söylenir.
+        if (project.settings.obsidianPage) try { obsidian.queue(project, 'decision', next.content) } catch (error) { studio.bus.emit({ type: 'toast', kind: 'info', text: `Karar Obsidian'a gitmedi: ${(error as Error).message}` }) }
       }
       return next
     }),
@@ -235,14 +241,16 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
     'commands.classify': h(s.object({ command: s.string(500) }), i => classifyCommand(i.command)),
 
     'git.status': h(inProject, i => Git.status(root(i.projectId))),
-    'git.diff': h(s.object({ projectId: id, path: rel }), i => Git.diff(root(i.projectId), i.path)),
+    'git.diff': h(s.object({ projectId: id, path: rel, from: s.optional(rel) }), i => Git.diff(root(i.projectId), i.path, i.from)),
+    'git.resolve': h(s.object({ projectId: id, path: rel }), i => Git.resolve(root(i.projectId), i.path)),
     'git.log': h(inProject, i => Git.log(root(i.projectId))),
     'git.commit': h(s.object({ projectId: id, paths: s.array(rel, 2000), message: s.string(4000, 1) }), i => Git.commit(root(i.projectId), i.paths, i.message)),
     'git.push': h(inProject, async i => {
       const project = projects.get(i.projectId)
       if (permissions.verdict(project, 'git.push') === 'deny') throw new Error('Yetki ayarı push işlemine izin vermiyor.')
       const status = await Git.status(project.path)
-      const approval = permissions.request({ projectId: project.id, action: 'git.push', risk: 'high', title: `${status.branch} dalı gönderilecek`, details: [`git push (${status.upstream ?? 'uzak dal yok'}, ${status.ahead} commit)`] })
+      if (!status.target) throw new Error('Uzak depo tanımlı değil.')
+      const approval = permissions.request({ projectId: project.id, action: 'git.push', risk: 'high', title: `${status.branch} dalı gönderilecek`, details: [`git push (${status.target}, ${status.upstream ? `${status.ahead} commit` : 'yeni dal'})`] })
       pushes.add(approval.id)
       return approval
     }),
@@ -254,8 +262,15 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
     'terminal.resize': h(s.object({ id, cols: s.int(2, 500), rows: s.int(1, 300) }), i => terminals.resize(i.id, i.cols, i.rows)),
     'terminal.close': h(withId, i => terminals.close(i.id)),
 
-    'preview.servers': h(inProject, i => findServers([...processes.list(i.projectId).map(p => p.output), ...terminals.list(i.projectId).map(t => terminals.history(t.id))])),
-    'preview.capture': h(s.object({ x: s.int(0, 20_000), y: s.int(0, 20_000), width: s.int(1, 20_000), height: s.int(1, 20_000) }), async area => attachments.add('onizleme.png', await desktop.capture(area))),
+    'preview.servers': h(inProject, async i => {
+      const has = (name: string) => fs.existsSync(path.join(root(i.projectId), name))
+      // Derleme isteyen projenin index.html dosyası sunucusuz boş açılır; yalnız düz site doğrudan önerilir.
+      return [
+        ...(has('index.html') && !has('package.json') ? [{ url: pageUrl(i.projectId, 'index.html'), title: 'index.html' }] : []),
+        ...await findServers([...processes.list(i.projectId).map(p => p.output), ...terminals.list(i.projectId).map(t => terminals.history(t.id))])
+      ]
+    }),
+    'preview.capture': h(s.none(), async () => attachments.add('onizleme.png', await desktop.capture())),
     'attachments.image': h(s.object({ name: s.string(160), data: { parse: v => { if (!(v instanceof Uint8Array) || v.length > 15_000_000) throw new Error('Geçersiz görsel'); return v } } as Schema<Uint8Array> }), i => attachments.add(i.name || 'pano.png', Buffer.from(i.data))),
 
     'obsidian.status': h(s.none(), () => ({ ...obsidian.status(), pages: obsidian.pages() })),

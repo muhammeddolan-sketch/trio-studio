@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { pageUrl } from '../../../shared/text.ts'
 import type { FileEntry } from '../../../shared/types/domain.ts'
 import { FileIcon, Icon } from '../../components/icons.tsx'
 import { openMenu } from '../../components/popover.tsx'
 import { attempt, Check, confirm, IconButton, prompt, SearchInput, toast, VirtualList } from '../../components/ui.tsx'
 import { useDebounced, useQuery } from '../../hooks/use.ts'
 import { call, onEvent } from '../../lib/api.ts'
-import { baseName, parentName } from '../../lib/format.ts'
-import { addFile, app, currentDraft, editDraft, show } from '../../stores/app.ts'
+import { baseName, isPage, parentName } from '../../lib/format.ts'
+import { addFile, app, currentDraft, editDraft } from '../../stores/app.ts'
+import { forgetPath, movePath, openFile, openPreview } from '../../stores/files.ts'
 
 interface Row { entry: FileEntry; depth: number }
 
@@ -55,7 +57,7 @@ export function FileTree({ projectId }: { projectId: string }) {
   const menu = (entry: FileEntry | null, anchor: Element | { x: number; y: number }) => {
     const dir = !entry ? '' : entry.dir ? entry.path : parentName(entry.path)
     openMenu(anchor, [
-      ...(entry && !entry.dir && !entry.secret ? [{ label: 'Göreve ekle', icon: 'plus' as const, run: () => addFile(entry.path) }, 'sep' as const] : []),
+      ...(entry && !entry.dir && !entry.secret ? [{ label: 'Göreve ekle', icon: 'plus' as const, run: () => addFile(entry.path) }, ...(isPage(entry.path) ? [{ label: 'Önizlemede aç', icon: 'eye' as const, run: () => openPreview(pageUrl(projectId, entry.path)) }] : []), 'sep' as const] : []),
       { label: 'Yeni dosya', icon: 'filePlus', run: () => void create(dir, false) }, { label: 'Yeni klasör', icon: 'folderPlus', run: () => void create(dir, true) },
       ...(entry ? [
         { label: 'Yolu kopyala', icon: 'copy' as const, run: () => void navigator.clipboard.writeText(entry.path).then(() => toast('Yol kopyalandı')) },
@@ -63,10 +65,11 @@ export function FileTree({ projectId }: { projectId: string }) {
         'sep' as const,
         { label: 'Yeniden adlandır', icon: 'edit' as const, run: async () => {
           const name = await prompt({ title: 'Yeniden adlandır', label: 'Yeni ad', value: entry.name, action: 'Kaydet' })
-          if (name && name !== entry.name) await attempt(async () => { await call('files.rename', { projectId, from: entry.path, to: parentName(entry.path) ? `${parentName(entry.path)}/${name}` : name }); await load(parentName(entry.path)) })
+          const to = parentName(entry.path) ? `${parentName(entry.path)}/${name}` : name!
+          if (name && name !== entry.name) await attempt(async () => { await call('files.rename', { projectId, from: entry.path, to }); movePath(entry.path, to); await load(parentName(entry.path)) })
         } },
         { label: 'Çöpe taşı', icon: 'trash' as const, danger: true, run: async () => {
-          if (await confirm({ title: `"${entry.name}" çöpe taşınsın mı?`, text: 'Windows Geri Dönüşüm Kutusu\'ndan geri alabilirsin.', action: 'Çöpe taşı', danger: true })) await attempt(async () => { await call('files.trash', { projectId, path: entry.path }); await load(parentName(entry.path)) })
+          if (await confirm({ title: `"${entry.name}" çöpe taşınsın mı?`, text: 'Windows Geri Dönüşüm Kutusu\'ndan geri alabilirsin.', action: 'Çöpe taşı', danger: true })) await attempt(async () => { await call('files.trash', { projectId, path: entry.path }); forgetPath(entry.path); await load(parentName(entry.path)) })
         } }
       ] : ['sep' as const, { label: 'Yenile', icon: 'refresh' as const, run: () => { for (const dir of open) void load(dir); void attempt(() => call('index.refresh', { projectId })) } }])
     ])
@@ -78,7 +81,7 @@ export function FileTree({ projectId }: { projectId: string }) {
       const checked = selected.includes(entry.path)
       return <div key={entry.path} className="row file" data-checked={checked || undefined} style={{ paddingLeft: 4 + Math.min(depth, 12) * 12 }} title={entry.path}
         onContextMenu={e => { e.preventDefault(); menu(entry, { x: e.clientX, y: e.clientY }) }}>
-        <button type="button" className="row-main" aria-expanded={entry.dir ? open.has(entry.path) : undefined} onClick={() => (entry.dir ? flip(entry.path) : entry.secret ? toast('Gizli dosya. Açılmaz ve asistanlara gönderilmez.') : show({ kind: 'file', path: entry.path }))}>
+        <button type="button" className="row-main" aria-expanded={entry.dir ? open.has(entry.path) : undefined} onClick={() => (entry.dir ? flip(entry.path) : entry.secret ? toast('Gizli dosya. Açılmaz ve asistanlara gönderilmez.') : openFile(entry.path))}>
           {entry.dir ? <><Icon name="right" size={11} /><span className="ftype folder"><Icon name="folder" size={15} /></span></> : <><span className="tree-gap" /><FileIcon name={entry.name} secret={entry.secret} /></>}
           <span className="grow">{entry.name}{(text || onlySelected) && parentName(entry.path) && <small>{parentName(entry.path)}</small>}</span>
         </button>

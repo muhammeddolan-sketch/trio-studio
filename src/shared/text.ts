@@ -10,6 +10,13 @@ export const words = (text: string) => fold(splitIdentifiers(text)).match(/[\p{L
 
 export const clip = (text: string, max: number) => (text.length <= max ? text : text.slice(0, max - 1).trimEnd() + '…')
 
+export const isLocalUrl = (value: string) => {
+  try { const u = new URL(value); return /^https?:$/.test(u.protocol) && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname) && !u.username } catch { return false }
+}
+/** Sunucusuz düz sitenin önizleme adresi. Baştaki harf, kimliği sayı sanan adres ayrıştırıcısı içindir. */
+export const pageUrl = (projectId: string, rel: string) => `proje://p${projectId}/${rel.split('/').map(encodeURIComponent).join('/')}`
+export const isPreviewUrl = (value: string) => value.startsWith('proje://') || isLocalUrl(value)
+
 export const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
 
 const suffix = /(?:l[ae]r|[iu]n|n[iu]|[dt][ae]n?|ki|y[iuae]|s[iu]|l[ae]|[iuae])$/

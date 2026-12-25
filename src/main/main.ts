@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, Notification, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron'
 import type { AppEvent } from '../shared/types/domain.ts'
 import { listBackups } from './database/db.ts'
-import { isLocalUrl } from './integrations/preview.ts'
+import { hostPreview } from './integrations/previewPage.ts'
 import { createHandlers, dispatch } from './ipc/handlers.ts'
 import { isSecret, normalizeRel } from './projects/safety.ts'
 import { createStudio, type Studio } from './services/studio.ts'
@@ -16,17 +16,20 @@ const testDir = process.env.TRIO_USER_DATA
 if (testDir) app.setPath('userData', testDir)
 else app.setPath('userData', path.join(app.getPath('appData'), 'Trio Studio'))
 
-protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])
+const privileges = { standard: true, secure: true, supportFetchAPI: true, stream: true }
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges }, { scheme: 'proje', privileges }])
 
 const csp = [
   "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self' data:", "connect-src 'self'",
-  "worker-src 'self' blob:", 'frame-src http://localhost:* http://127.0.0.1:*', "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"
+  "worker-src 'self' blob:", "frame-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"
 ].join('; ')
 
 let window: BrowserWindow | null = null
 let studio: Studio
 let quitting = false
+let unsaved = 0
 let opened = false
+let capture: () => Promise<Buffer>
 
 const background = '#141618'
 const overlay = { color: background, symbolColor: '#aeb5bd', height: 40 }
@@ -102,7 +105,7 @@ function createWindow() {
   window = new BrowserWindow({
     width: saved.width ?? 1360, height: saved.height ?? 860, ...(saved.x !== undefined && saved.y !== undefined ? { x: saved.x, y: saved.y } : {}),
     minWidth: 480, minHeight: 400, show: false, backgroundColor: background, title: 'Trio Studio', titleBarStyle: 'hidden', titleBarOverlay: overlay,
-    webPreferences: { preload: path.join(here, '..', 'preload', 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false }
+    webPreferences: { preload: path.join(here, '..', 'preload', 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false, webviewTag: true }
   })
   const { webContents } = window
   const zoom = () => {
@@ -123,11 +126,7 @@ function createWindow() {
   })
   // Hata ekranındaki "Yeniden yükle" dışında gezinme yok.
   webContents.on('will-navigate', event => { if (event.url !== origin + '/index.html') event.preventDefault() })
-  webContents.on('will-frame-navigate', event => { if (!event.isMainFrame && !isLocalUrl(event.url)) event.preventDefault() })
-  webContents.on('will-attach-webview', event => event.preventDefault())
-  webContents.on('console-message', details => {
-    if (details.frame && details.frame !== webContents.mainFrame && isLocalUrl(details.frame.url)) send({ type: 'preview.console', level: details.level, text: details.message.slice(0, 2000) })
-  })
+  capture = hostPreview(webContents, send, (projectId, rel) => studio.files.absolute(projectId, rel))
   webContents.on('render-process-gone', (_, details) => { if (details.reason !== 'clean-exit' && !quitting) webContents.reload() })
   studio.bus.on(event => { if (event.type === 'settings' && !window?.isDestroyed()) zoom() })
   window.on('close', event => {
@@ -155,16 +154,18 @@ async function online() {
   return Promise.any(['api.anthropic.com', 'chatgpt.com', 'www.googleapis.com'].map(host => session.defaultSession.resolveHost(host))).then(() => true, () => false)
 }
 
-async function quit() {
+async function quit(relaunch = false) {
   if (quitting) return
-  const running = studio.engine.runningCount()
-  if (running && window && studio.settings.get('general.confirmClose')) {
+  const running = studio.settings.get('general.confirmClose') ? studio.engine.runningCount() : 0
+  if ((running || unsaved) && window) {
     const { response } = await dialog.showMessageBox(window, {
-      type: 'question', message: `${running} görev sürüyor`, detail: 'Kapatırsan görevler durur. Yarım kalan iş projeye yazılmaz; sonraki açılışta sürdürebilirsin.',
-      buttons: ['Kapatma', 'Durdur ve kapat'], defaultId: 0, cancelId: 0, noLink: true
+      type: 'question', message: [unsaved && `${unsaved} dosya kaydedilmedi`, running && `${running} görev sürüyor`].filter(Boolean).join(', '),
+      detail: [unsaved && 'Kapatırsan kaydetmediğin değişiklikler kaybolur.', running && 'Kapatırsan görevler durur. Yarım kalan iş projeye yazılmaz; sonraki açılışta sürdürebilirsin.'].filter(Boolean).join('\n'),
+      buttons: ['Kapatma', unsaved ? 'Kaydetmeden kapat' : 'Durdur ve kapat'], defaultId: 0, cancelId: 0, noLink: true
     })
     if (response === 0) return
   }
+  if (relaunch) app.relaunch()
   quitting = true
   // Kapanırken geç gelen hata Electron'un hata penceresini açıp süreci arkada asılı bırakmasın.
   process.on('uncaughtException', error => console.error('Kapanırken:', error))
@@ -178,11 +179,16 @@ else {
   // Açılışta eski ayarları okuyan gizli pencere de kapanır; ana pencere açılmadan çıkılmaz.
   app.on('window-all-closed', () => { if (opened) app.quit() })
   app.on('before-quit', event => { if (!quitting && studio) { event.preventDefault(); void quit() } })
-  app.on('web-contents-created', (_, contents) => contents.session.setPermissionRequestHandler((_c, _p, done) => done(false)))
+  // Panoyu yalnız uygulamanın kendi sayfası okur (düzenleyicideki Yapıştır); önizlenen sayfa panoya yazabilir, başka izin alamaz.
+  const allowed = (permission: string, { isMainFrame, requestingUrl = '' }: { isMainFrame: boolean; requestingUrl?: string }) =>
+    permission === 'clipboard-sanitized-write' || (permission === 'clipboard-read' && isMainFrame && requestingUrl.startsWith(origin + '/'))
+  app.on('web-contents-created', (_, { session }) => {
+    session.setPermissionRequestHandler((_c, permission, done, details) => done(allowed(permission, details)))
+    session.setPermissionCheckHandler((_c, permission, _o, details) => allowed(permission, details))
+  })
   void app.whenReady().then(async () => {
     app.setAppUserModelId('com.triostudio.app')
     Menu.setApplicationMenu(null)
-    session.defaultSession.setPermissionCheckHandler((contents, permission) => permission === 'clipboard-sanitized-write' && contents === window?.webContents)
     const dir = path.join(app.getPath('userData'), 'veri')
     applyPendingRestore(dir)
     const testCli = testDir && process.env.TRIO_TEST_CLI
@@ -219,9 +225,10 @@ else {
       reveal: file => shell.showItemInFolder(file),
       openFolder: folder => { void shell.openPath(folder) },
       openExternal: url => { void shell.openExternal(url) },
-      capture: async area => (await window!.webContents.capturePage(area)).toPNG(),
+      capture: () => capture(),
       info: () => ({ version: app.getVersion(), electron: process.versions.electron, node: process.versions.node, packaged: app.isPackaged }),
-      restart: () => { app.relaunch(); void quit() }
+      restart: () => void quit(true),
+      unsaved: count => { unsaved = count }
     })
     const reply = async (event: IpcMainInvokeEvent, run: () => unknown) => {
       if (!trusted(event)) return { ok: false, error: 'Yetkisiz istek.' }

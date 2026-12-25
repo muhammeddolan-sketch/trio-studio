@@ -6,7 +6,8 @@ import { attempt, Button, confirm, IconButton, Textarea, toast } from '../../com
 import { call } from '../../lib/api.ts'
 import { activeStatuses, baseName, busyStatuses, time } from '../../lib/format.ts'
 import { renderMarkdown } from '../../lib/markdown.ts'
-import { forkMessage, show } from '../../stores/app.ts'
+import { forkMessage } from '../../stores/app.ts'
+import { openFile } from '../../stores/files.ts'
 import { TaskCard, TaskOutcome } from './TaskCard.tsx'
 
 export const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => toast('Kopyalandı'), () => toast('Panoya yazılamadı', 'error'))
@@ -60,7 +61,7 @@ function UserMessage({ message, task }: { message: Message; task?: Task }) {
     <div className="bubble">
       {message.attachments.length > 0 && <div className="attachments">{message.attachments.map(a => a.kind === 'image' ? <img key={a.id} src={`/ek/${a.id}/${encodeURIComponent(a.name)}`} alt={a.name} /> : <span key={a.id} className="chip"><Icon name="clip" size={13} />{a.name}</span>)}</div>}
       {message.content && <p>{message.content}</p>}
-      {message.files.length > 0 && <div className="chips">{message.files.map(f => <button key={f} type="button" className="chip" title={f} onClick={() => show({ kind: 'file', path: f })}><FileIcon name={f} />{baseName(f)}</button>)}</div>}
+      {message.files.length > 0 && <div className="chips">{message.files.map(f => <button key={f} type="button" className="chip" title={f} onClick={() => openFile(f)}><FileIcon name={f} />{baseName(f)}</button>)}</div>}
     </div>
     <div className="actions"><small>{time(message.createdAt)}{message.editedAt && ' · düzenlendi'}</small><IconButton icon="edit" size={14} label="Düzenle ve yeniden gönder" disabled={running} onClick={() => setEditing(message.content)} />{common}</div>
   </article>

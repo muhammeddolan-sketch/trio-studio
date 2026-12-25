@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { createStore } from '../stores/store.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { openMenu } from './popover.tsx'
@@ -12,7 +12,7 @@ export function Button({ icon, look = 'plain', busy, small, children, className 
 export function IconButton({ icon, label, active, size, className = '', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; active?: boolean; size?: number }) {
   return <button type="button" className={`icon-btn ${className}`} aria-label={label} data-tip={label} aria-pressed={active} {...rest}><Icon name={icon} size={size} /></button>
 }
-export const Input = ({ className = '', ...rest }: InputHTMLAttributes<HTMLInputElement>) => <input className={`field ${className}`} spellCheck={false} {...rest} />
+export const Input = ({ className = '', ...rest }: ComponentProps<'input'>) => <input className={`field ${className}`} spellCheck={false} {...rest} />
 export const Textarea = ({ className = '', ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea className={`field ${className}`} {...rest} />
 
 export function SearchInput({ value, onChange, placeholder, id }: { value: string; onChange: (value: string) => void; placeholder: string; id?: string }) {
@@ -31,6 +31,20 @@ export function Select<T extends string | number | null>({ value, options, onCha
     onClick={e => open(e.currentTarget)} onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); open(e.currentTarget) } }}>
     {current?.mark}<span className="grow">{current?.label ?? 'Seç'}</span><Icon name="down" size={13} />
   </button>
+}
+
+export function NumberField({ label, value, min, max, unit, onSave }: { label: string; value: number; min: number; max: number; unit?: string; onSave: (value: number) => void }) {
+  const [text, setText] = useState(String(value))
+  useEffect(() => setText(String(value)), [value])
+  const commit = () => {
+    const next = Math.round(Number(text))
+    if (!text.trim() || !Number.isFinite(next)) { setText(String(value)); return }
+    const fit = Math.max(min, Math.min(max, next))
+    if (fit !== next) toast(`${label}: ${min} ile ${max} arasında olmalı`)
+    setText(String(fit))
+    if (fit !== value) onSave(fit)
+  }
+  return <span className="number"><Input inputMode="numeric" aria-label={label} value={text} onChange={e => setText(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === 'Enter') commit() }} />{unit && <small>{unit}</small>}</span>
 }
 
 export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (value: boolean) => void; label: string; disabled?: boolean }) {
@@ -79,7 +93,7 @@ export function Dialog({ title, onClose, children, footer, size = 'medium', busy
 
 // ── Bildirim ve onay ──────────────────────────────────────────
 interface Toast { id: number; kind: 'info' | 'success' | 'error'; text: string }
-interface Question { title: string; text?: string; action: string; cancel?: string; danger?: boolean; input?: { label: string; value: string }; settle: (value: string | null) => void }
+interface Question { title: string; text?: string; action: string; other?: string; cancel?: string; danger?: boolean; input?: { label: string; value: string }; settle: (value: string | null) => void }
 const feedback = createStore<{ toasts: Toast[]; question: Question | null }>({ toasts: [], question: null })
 let toastId = 0
 
@@ -97,6 +111,11 @@ export const confirm = async (question: { title: string; text?: string; action: 
 export const prompt = async (question: { title: string; text?: string; action: string; label: string; value?: string }) => {
   const value = await ask({ ...question, input: { label: question.label, value: question.value ?? '' } })
   return value?.trim() || null
+}
+/** Üç yollu soru: vazgeçilirse null. */
+export const choose = async (question: { title: string; text: string; action: string; other: string }) => {
+  const value = await ask(question)
+  return value === null ? null : value === 'other' ? 'other' : 'action'
 }
 /** Hata kullanıcıya gösterilir; başarısızlıkta undefined döner. */
 export async function attempt<T>(run: () => Promise<T>, done?: string): Promise<T | undefined> {
@@ -124,6 +143,7 @@ function Ask({ question }: { question: Question }) {
   const ready = !question.input || !!value.trim()
   return <Dialog title={question.title} size="small" onClose={() => question.settle(null)} footer={<>
     <Button look="ghost" onClick={() => question.settle(null)}>{question.cancel ?? 'Vazgeç'}</Button>
+    {question.other && <Button onClick={() => question.settle('other')}>{question.other}</Button>}
     <Button look={question.danger ? 'danger' : 'primary'} disabled={!ready} data-autofocus={question.input ? undefined : ''} onClick={ok}>{question.action}</Button>
   </>}>
     {question.text && <p>{question.text}</p>}
