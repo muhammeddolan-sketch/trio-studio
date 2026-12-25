@@ -20,13 +20,19 @@ The interface, code comments and internal docs are in Turkish. Names in the code
 
 ![Reviewing a change line by line](docs/fark.png)
 
-## Requirements
+## Install
 
-- Windows 11, 64-bit. Windows 10 should work but is untested
-- [Node.js](https://nodejs.org) 24 or newer
-- At least one of [Claude Code](https://code.claude.com/docs), [Codex](https://github.com/openai/codex) and [Antigravity CLI](https://antigravity.google/docs/cli), installed and signed in
+You need 64-bit Windows 11 (Windows 10 should work but is untested) and at least one of [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli/) and [Antigravity CLI](https://antigravity.google/docs/cli/install), installed and signed in.
 
-## Run it
+Download `Trio-Studio-Setup-<version>.exe` from the [latest release](https://github.com/muhammeddolan-sketch/trio-studio/releases/latest) and run it. It installs for your Windows account only and does not ask for administrator rights.
+
+**The setup file is not code-signed**, so Windows may warn that it protected your PC. To continue, choose **More info → Run anyway**. Each release lists the SHA-256 of its file. You can also build the setup yourself, as described below.
+
+To update, run the newer setup over the old one. Chats, settings and backups are in `%APPDATA%\Trio Studio`. Updating and uninstalling both leave that folder alone, so delete it yourself if you want the data gone.
+
+## Run from source
+
+This also needs [Node.js](https://nodejs.org) 24 or newer.
 
 ```powershell
 git clone https://github.com/muhammeddolan-sketch/trio-studio.git
@@ -36,11 +42,11 @@ npm run build
 npm start
 ```
 
-`npm run package` builds a standalone app in `release/win-unpacked`. There is no installer or ready-made download yet.
+`npm run setup` builds the setup file in `release`. `npm run package` builds only the app, in `release/win-unpacked`.
 
 `npm install` currently reports security warnings. They all come from `electron-builder`, which is only used for packaging and is not part of the app. The fixes are in its version 27, which is still in alpha.
 
-Trio looks for each tool in its default install folder and in `PATH`. If one shows as "kurulu değil" (not installed), enter the path of its `.exe` under Ayarlar → Sağlayıcılar ve modeller → Program yolu. The `.cmd` files that npm creates do not work there.
+Trio looks for each tool in its default install folder, in `PATH` and in npm's global folder. If one shows as "bulunamadı" (not found), enter the path of its `.exe` or npm `.cmd` file under Ayarlar → Sağlayıcılar ve modeller → Program yolu.
 
 ## Before you use it
 
@@ -52,9 +58,9 @@ Trio looks for each tool in its default install folder and in `PATH`. If one sho
 
 ## Status
 
-Version 0.5.0, a personal project. The automated tests drive the real app, but the tool replies in them are simulated. A smaller set runs the real tools against a simulated model. It checks skills and MCP calls, and that hooks and servers inside a project do not start by themselves. With the real models, only one small edit each has been tried so far. Teams, long tasks, running out of quota and calls to an account service such as Gmail have not.
+Version 0.6.0, a personal project. The automated tests drive the real app, but the tool replies in them are simulated. A smaller set runs the real tools against a simulated model. It checks skills and MCP calls, and that hooks and servers inside a project do not start by themselves. With the real models, only one small edit each has been tried so far. Teams, long tasks, running out of quota and calls to an account service such as Gmail have not.
 
-Not built yet: Git, code editor, web preview and Obsidian screens, an installer, code signing. macOS and Linux are untested.
+Not built yet: Git, code editor, web preview and Obsidian screens, code signing, automatic updates. macOS and Linux are untested.
 
 ## Change it
 

@@ -39,9 +39,10 @@ v0.8 ve v0.9 ekranları eksik:
 ## v1.0
 - [x] Var olan ekranların Electron uçtan uca testleri
 - [x] Uzun sohbet (2.000 mesaj) ve çok dosya (5.000) ölçümü; sanal liste gerekmiyor
-- [ ] Hata senaryoları arayüzde: araç kurulu değil, internet yok, bozuk veritabanından dönüş
-- [ ] Testi olmayanlar: Program yolu ayarı, Windows bildirimi, fiziksel monitörler arası DPI geçişi
+- [x] Hata senaryoları arayüzde: araç kurulu değil, internet yok, bozuk veritabanından dönüş
+- [ ] Testi olmayanlar: Windows bildirimi, fiziksel monitörler arası DPI geçişi
 - [x] Üç gerçek araçla birer küçük dosya değişikliği (`tests/live`)
 - [ ] Gerçek araçlarla ekip, uzun görev, görsel ve limit dolması
-- [ ] Kurulum paketi, ikon, güncellemede veri korunması
+- [x] Kurulum dosyası ve simge; kurma, açıkken üstüne kurma ve kaldırma gerçek dosyayla denendi, veri klasörü değişmedi
+- [ ] Kod imzası (sertifika ister) ve kendiliğinden güncelleme
 - [ ] electron-builder 27 kararlı olunca yükseltme: kalan 8 güvenlik uyarısı yalnız paketleme aracında

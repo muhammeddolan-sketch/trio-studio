@@ -18,13 +18,19 @@ Claude Code, OpenAI Codex ve Google Antigravity'yi tek sohbette toplayan Windows
 
 ![Değişikliği satır satır inceleme](docs/fark.png)
 
-## Gerekenler
+## Kur
 
-- Windows 11, 64 bit. Windows 10'da çalışması beklenir ama denenmedi
-- [Node.js](https://nodejs.org) 24 veya üstü
-- [Claude Code](https://code.claude.com/docs), [Codex](https://github.com/openai/codex) ve [Antigravity CLI](https://antigravity.google/docs/cli) araçlarından en az biri kurulu ve oturumu açık
+64 bit Windows 11 gerekir; Windows 10'da çalışması beklenir ama denenmedi. [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli/) ve [Antigravity CLI](https://antigravity.google/docs/cli/install) araçlarından en az biri kurulu ve oturumu açık olmalı.
 
-## Çalıştır
+[Son sürümden](https://github.com/muhammeddolan-sketch/trio-studio/releases/latest) `Trio-Studio-Setup-<sürüm>.exe` dosyasını indir ve çalıştır. Yalnızca senin Windows hesabına kurulur, yönetici izni istemez.
+
+**Kurulum dosyasında kod imzası yok.** Bu yüzden Windows "Windows kişisel bilgisayarınızı korudu" diye uyarabilir. Sürdürmek için **Ek bilgi → Yine de çalıştır**'ı seç. Her sürümün sayfasında dosyanın SHA-256 değeri yazar. İstersen kurulum dosyasını aşağıdaki gibi kendin de derleyebilirsin.
+
+Güncellemek için yeni kurulum dosyasını eskisinin üstüne çalıştır. Sohbetler, ayarlar ve yedekler `%APPDATA%\Trio Studio` klasöründedir. Güncelleme de kaldırma da bu klasöre dokunmaz; verinin silinmesini istersen klasörü kendin sil.
+
+## Kaynaktan çalıştır
+
+Bunun için ayrıca [Node.js](https://nodejs.org) 24 veya üstü gerekir.
 
 ```powershell
 git clone https://github.com/muhammeddolan-sketch/trio-studio.git
@@ -34,11 +40,11 @@ npm run build
 npm start
 ```
 
-`npm run package`, `release/win-unpacked` içinde tek başına çalışan uygulamayı üretir. Kurulum paketi ve hazır indirme henüz yok.
+`npm run setup` kurulum dosyasını `release` içinde üretir. `npm run package` yalnızca uygulamayı `release/win-unpacked` içine çıkarır.
 
 `npm install` şu an güvenlik uyarıları gösterir. Hepsi `electron-builder` paketinden gelir; o yalnızca paketlemede kullanılır, uygulamanın içine girmez. Düzeltmeleri, hâlâ alfa aşamasındaki 27. sürümünde.
 
-Trio araçları kendi kurulum klasörlerinde ve `PATH` içinde arar. Biri "kurulu değil" görünüyorsa Ayarlar → Sağlayıcılar ve modeller → Program yolu alanına `.exe` dosyasının yolunu yaz. npm'in oluşturduğu `.cmd` dosyaları orada çalışmaz.
+Trio araçları kendi kurulum klasörlerinde, `PATH` içinde ve npm'in genel klasöründe arar. Biri "bulunamadı" görünüyorsa Ayarlar → Sağlayıcılar ve modeller → Program yolu alanına `.exe` dosyasının veya npm'in `.cmd` dosyasının yolunu yaz.
 
 ## Kullanmadan önce
 
@@ -50,9 +56,9 @@ Trio araçları kendi kurulum klasörlerinde ve `PATH` içinde arar. Biri "kurul
 
 ## Durum
 
-Sürüm 0.5.0, kişisel bir proje. Otomatik testler gerçek uygulamayı kullanır, ama araç yanıtları benzetilmiştir. Daha küçük bir test grubu gerçek araçları benzetilmiş modelle çalıştırır. Skill'leri, MCP çağrılarını ve projedeki kanca ve sunucuların kendiliğinden çalışmadığını sınar. Gerçek modellerle şimdiye kadar yalnızca birer küçük değişiklik denendi. Ekip, uzun görev, limitin dolması ve Gmail gibi bir hesap hizmetinin çağrılması denenmedi.
+Sürüm 0.6.0, kişisel bir proje. Otomatik testler gerçek uygulamayı kullanır, ama araç yanıtları benzetilmiştir. Daha küçük bir test grubu gerçek araçları benzetilmiş modelle çalıştırır. Skill'leri, MCP çağrılarını ve projedeki kanca ve sunucuların kendiliğinden çalışmadığını sınar. Gerçek modellerle şimdiye kadar yalnızca birer küçük değişiklik denendi. Ekip, uzun görev, limitin dolması ve Gmail gibi bir hesap hizmetinin çağrılması denenmedi.
 
-Henüz olmayanlar: Git, kod düzenleyici, web önizleme ve Obsidian ekranları, kurulum paketi, kod imzası. macOS ve Linux'ta denenmedi.
+Henüz olmayanlar: Git, kod düzenleyici, web önizleme ve Obsidian ekranları, kod imzası, kendiliğinden güncelleme. macOS ve Linux'ta denenmedi.
 
 ## Değiştir
 

@@ -62,6 +62,12 @@ Bedeli: araçların kendi oturum sürekliliği kullanılmaz, bağlamı uygulama 
 
 Üç araç da kendini sık günceller ve biçim sözleşmesi vermez. Bir güncelleme uygulamayı bir gecede susturabilir. Önlem: her araç tek bir uyarlayıcı dosyasında (`src/main/providers/`); ayrıştırıcı bilmediği olayı atlar; gerçek çıktılardan alınmış kayıtlarla sınanır (`tests/fixtures`); kurulu araçlar sahte modelle kota harcamadan sınanır (`npm run test:cli`); canlı sınama tek komut (`npm run test:live`).
 
+**İnternet yokken** araçlar 62–175 saniye bekleyip sonra yanlış neden bildiriyor; Antigravity "oturum açık değil" diyor (2026-12-25'te ölçüldü). Bu yüzden Trio her çağrıdan önce ve her hatadan sonra adres çözmeyi dener, çözemezse görevi duraklatır.
+
+## Kurulum
+
+NSIS, tek tıkla, yalnız o kullanıcıya. Veri (`%APPDATA%\Trio Studio`) kurulum klasörünün dışındadır; güncelleme ve kaldırma ona uğramaz. Kısayoldaki kimlik `main.ts` içindeki `setAppUserModelId` ile aynıdır, ayrılırsa Windows bildirimleri gelmez.
+
 ## Teknoloji
 
 | Seçim | Gerekçe |

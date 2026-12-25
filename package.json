@@ -1,7 +1,7 @@
 {
   "name": "trio-studio",
   "productName": "Trio Studio",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Claude Code, Codex ve Antigravity için ortak çalışma alanı",
   "author": "Trio Studio",
   "license": "MIT",
@@ -24,7 +24,8 @@
     "test:e2e": "node --test --test-concurrency=4 \"tests/e2e/*.test.ts\"",
     "test:cli": "node --test \"tests/cli/*.test.ts\"",
     "test:live": "node --test --test-concurrency=3 \"tests/live/*.test.ts\"",
-    "package": "node scripts/package.mjs"
+    "package": "node scripts/package.mjs",
+    "setup": "node scripts/build.mjs && node scripts/package.mjs nsis"
   },
   "dependencies": {
     "node-pty": "^1.1.0"
