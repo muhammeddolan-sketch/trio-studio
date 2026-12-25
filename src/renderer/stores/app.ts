@@ -46,6 +46,8 @@ interface State {
   checkpoints: Checkpoint[]
   agents: Agent[]
   teams: Team[]
+  /** İnmiş, kurulmayı bekleyen sürüm. */
+  update: string | null
   providers: ProviderInfo[]
   quotas: QuotaState[]
   processes: ProcessInfo[]
@@ -61,7 +63,7 @@ interface State {
 
 export const app = createStore<State>({
   ready: false, settings: {} as Settings, projects: [], projectId: null, conversations: [], conversationId: null, messages: [], more: false, loading: false,
-  tasks: [], texts: {}, events: {}, approvals: [], checkpoints: [], agents: [], teams: [], providers: [], quotas: [], processes: [], index: null,
+  tasks: [], texts: {}, events: {}, approvals: [], checkpoints: [], agents: [], teams: [], update: null, providers: [], quotas: [], processes: [], index: null,
   drafts: {}, view: null, page: 'main', rightTab: 'team', bottomTab: 'changes', overlay: false
 })
 const { get, set } = app
@@ -317,6 +319,7 @@ function handle(event: AppEvent) {
     case 'providers': return void call('providers.list').then(providers => set({ providers }))
     case 'index': if (event.status.projectId === projectId) set({ index: event.status }); return
     case 'process': if (event.process.projectId === projectId) set(s => ({ processes: upsert(s.processes, event.process, p => p.id === event.process.id, true) })); return
+    case 'update': return set({ update: event.version })
     case 'toast': return toast(event.text, event.kind)
   }
 }
@@ -326,7 +329,7 @@ export async function boot() {
   const [settings, projects, { agents, teams }, providers, quotas, info] = await Promise.all([
     call('settings.all'), call('projects.list'), call('agents.list'), call('providers.list'), call('quota.list'), call('app.info')
   ])
-  set({ settings, projects, agents, teams, providers, quotas })
+  set({ settings, projects, agents, teams, providers, quotas, update: info.update })
   const last = settings['general.openLast'] && projects.find(p => p.id === settings['ui.lastProject'] && !p.archivedAt)
   if (last) await openProject(last.id)
   set({ ready: true })

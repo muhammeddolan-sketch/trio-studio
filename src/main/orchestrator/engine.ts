@@ -24,6 +24,7 @@ import { choose } from './policy.ts'
 import { buildPrompt, diffText } from './prompt.ts'
 import { applyBlock, parseFileBlocks, parseRequests, parseVerdict } from './protocol.ts'
 import { routeMessage, writes, writing, type SlashCommand } from './router.ts'
+import { groupSteps, readPlan, stripPlan } from '../../shared/plan.ts'
 import { attachmentDir, type Workspace, type Workspaces } from './workspace.ts'
 
 export interface EngineDeps {
@@ -90,6 +91,8 @@ interface Run {
   trusted: Set<string>
   /** Bu görevde açılamayan MCP sunucuları ve bağlantıları. */
   broken: Set<string>
+  /** Bu çalıştırmada adımlara seçilen asistanlar. */
+  chosen: Map<string, ProviderId>
 }
 
 const active: TaskStatus[] = ['queued', 'preparing', 'running', 'approval', 'quota', 'paused', 'recovery']
@@ -196,33 +199,54 @@ export class Engine {
     return { parsed, route: { ...route, steps, write: writable && route.write && steps.some(s => writes(s, agents)) } }
   }
 
-  #choose(agentId: string, options: Pick<Options, 'provider' | 'model' | 'effort' | 'attachments'>, step: Pick<RouteStep, 'provider' | 'model' | 'weight'>, exclude?: Set<ProviderId>) {
+  #choose(agentId: string, options: Pick<Options, 'provider' | 'model' | 'effort' | 'attachments'>, step: Pick<RouteStep, 'provider' | 'model' | 'weight'> & { kind: StepKind }, exclude?: Set<ProviderId>, authors: ProviderId[] = [], current: ProviderId | null = null, peers: ProviderId[] = []) {
     const agent = this.#d.agents.get(agentId)
+    // Mesaj için seçilen asistan kodu yazandır; denetimi o seçim değil, başka bir asistan yapar.
+    if (authors.length) options = { ...options, provider: null, model: null }
     return choose({
-      agent, weight: step.weight ?? 'medium', models: id => this.#d.providers.models(id), effort: options.effort, forced: step.provider ?? options.provider, model: step.model ?? options.model, quotas: this.#d.providers.quotas(), settings: this.#d.settings.all(),
+      agent, kind: step.kind, current, peers, weight: step.weight ?? 'medium', models: id => this.#d.providers.models(id), effort: options.effort, forced: step.provider ?? options.provider, model: step.model ?? options.model, quotas: this.#d.providers.quotas(), settings: this.#d.settings.all(), authors,
       usable: id => this.#d.providers.usable(id), exclude, needsImages: options.attachments.some(a => a.kind === 'image')
     })
   }
 
+  /** Bu adımın denetleyeceği kodu yazan asistanlar. */
+  #authors(task: Task, step: TaskStep) {
+    if (step.kind !== 'review' || !task.route.write) return []
+    return task.steps.filter(s => s.position < step.position && writing.includes(s.kind) && s.status === 'succeeded').flatMap(s => s.provider ?? [])
+  }
+
+  /** Kod yazan işte, rotada sonradan gelen denetçi yoksa eklenecek uzman. */
+  #reviewer(route: Route, steps: Pick<RouteStep, 'kind'>[]) {
+    const code = steps.findLastIndex(s => s.kind === 'code' || s.kind === 'test')
+    if (!route.write || code < 0 || steps.slice(code).some(s => s.kind === 'review') || !this.#d.settings.get('tasks.crossReview')) return undefined
+    return this.#d.agents.list().find(a => a.builtinKey === 'review' && a.enabled)
+  }
+
   /** Rotada olmayan adım, yazan uzmanın devamıdır. Düzeltme turu ise ilk deneme yetmediği için bir üst ağırlıkta çalışır. */
-  #planned(task: Task, step: TaskStep): Pick<RouteStep, 'provider' | 'model' | 'weight'> {
+  #planned(task: Task, step: TaskStep): Pick<RouteStep, 'provider' | 'model' | 'weight' | 'kind'> {
     const planned = task.route.steps[step.position]
     if (planned) return planned
     const weight = (task.route.steps.findLast(s => writing.includes(s.kind)) ?? task.route.steps.findLast(s => s.kind === step.kind))?.weight ?? 'medium'
-    return { weight: !this.#options(task.id).rounds ? weight : weight === 'light' ? 'medium' : 'heavy' }
+    return { kind: step.kind, weight: step.kind === 'review' || !this.#options(task.id).rounds ? weight : weight === 'light' ? 'medium' : 'heavy' }
   }
 
   preview(projectId: string, input: Omit<SendInput, 'id' | 'conversationId' | 'priority' | 'dependsOn' | 'excluded'> & { conversationId?: string | null }): RoutePreview {
     const { parsed, route } = this.#route(projectId, { ...input, skip: [] })
+    const authors: ProviderId[] = []
+    const stages = new Map<number, ProviderId[]>()
+    const reviewer = this.#reviewer(route, route.steps)
     return {
       route, command: parsed.command, skill: parsed.skill,
       steps: route.steps.map(step => {
-        const choice = this.#choose(step.agentId, input, step)
+        const choice = this.#choose(step.agentId, input, step, undefined, step.kind === 'review' && route.write ? authors : [], null, stages.get(step.stage))
+        stages.set(step.stage, [...(stages.get(step.stage) ?? []), choice.provider])
+        if (writing.includes(step.kind)) authors.push(choice.provider)
         return {
           agentId: step.agentId, agentName: this.#d.agents.get(step.agentId).name, kind: step.kind, stage: step.stage,
           provider: choice.provider, model: choice.model, effort: choice.effort, left: choice.left, note: choice.reason ?? step.note ?? null, blocked: choice.action !== 'run'
         }
-      })
+      }),
+      review: reviewer ? this.#choose(reviewer.id, input, { kind: 'review' }, undefined, authors).provider : null
     }
   }
 
@@ -327,7 +351,7 @@ export class Engine {
       const task = this.get(id)
       const next = task.steps.find(s => s.status === 'waiting')
       const options = this.#options(id)
-      if (next && (options.notBefore ?? 0) <= Date.now() && this.#choose(next.agentId, options, this.#planned(task, next)).action === 'run') this.#set(id, { status: 'queued', note: null })
+      if (next && (options.notBefore ?? 0) <= Date.now() && this.#choose(next.agentId, options, this.#planned(task, next), undefined, this.#authors(task, next)).action === 'run') this.#set(id, { status: 'queued', note: null })
     }
     this.#schedule()
   }
@@ -369,7 +393,7 @@ export class Engine {
 
   async #run(task: Task) {
     const options = this.#options(task.id)
-    const run: Run = { task, options, project: this.#d.projects.get(task.projectId), abort: new AbortController(), claims: new Set(), pause: false, files: [], workspace: null, copies: new Map(), trusted: new Set(), broken: new Set() }
+    const run: Run = { task, options, project: this.#d.projects.get(task.projectId), abort: new AbortController(), claims: new Set(), pause: false, files: [], workspace: null, copies: new Map(), trusted: new Set(), broken: new Set(), chosen: new Map() }
     this.#running.set(task.id, run)
     let keep = false
     try {
@@ -391,6 +415,8 @@ export class Engine {
         if (failed.length) throw failed.find(e => !(e instanceof Waiting || (e instanceof ProviderError && e.code === 'offline'))) ?? failed[0]
         for (const s of steps.filter(isWriter)) await this.#execute(run, s, true)
       }
+      if (run.pause) { keep = true; this.#pauseNow(run); return }
+      await this.#crossReview(run)
       if (run.pause) { keep = true; this.#pauseNow(run); return }
       await this.#reviewRounds(run)
       if (run.workspace && run.task.route.write) await this.#deliver(run)
@@ -438,7 +464,12 @@ export class Engine {
     }
     if (abort.signal.aborted) throw new ProviderError('cancelled', 'İptal edildi.')
     const locked = run.workspace.skipped.filter(s => s.reason !== 'gizli')
-    if (locked.length) this.#event(task.id, 'warning', { text: `Asistana verilmeyen dosyalar: ${locked.slice(0, 5).map(s => `${s.path} (${s.reason})`).join(', ')}` })
+    if (locked.length) {
+      const more = locked.length > 3 ? ` ve ${locked.length - 3} dosya daha` : ''
+      const text = `İçinde anahtar olduğu için asistana verilmedi: ${locked.slice(0, 3).map(s => s.path).join(', ')}${more}`
+      // Komuttan sonraki her turda aynı uyarı yinelenmesin.
+      if (!this.events(task.id).some(e => e.type === 'warning' && e.data.text === text)) this.#event(task.id, 'warning', { text })
+    }
     return true
   }
 
@@ -484,7 +515,7 @@ export class Engine {
         called: mcp ? this.events(task.id).filter(e => e.type === 'tool' && e.data.action === 'mcp' && e.data.status === 'done').slice(-30).map(e => String(e.data.target)) : [],
         history: [...older, ...recent].filter(m => m.id !== reply.id), files: withContent,
         previous: run.task.steps.filter(s => s.status === 'succeeded' && s.stage < step.stage && s.text).map(s => ({ name: s.agentName, text: s.text })),
-        diff: edits, problem, images: images.map(i => i.shown), attachments
+        diff: edits, problem, plan: readPlan((groupSteps(run.task.steps.filter(s => s.position <= step.position)).at(-1)?.steps ?? []).filter(s => s.id !== step.id).map(s => s.text)).current, images: images.map(i => i.shown), attachments
       })
     }
   }
@@ -544,8 +575,9 @@ export class Engine {
     const { providers, settings } = this.#d
     const routeStep = task.route.steps[step.position]
     // Rotada yeri olmayan adım düzeltme turudur.
-    const problem = routeStep ? null : this.#options(task.id).problem ?? null
+    const problem = routeStep || step.kind === 'review' ? null : this.#options(task.id).problem ?? null
     const exclude = new Set<ProviderId>()
+    const current = run.task.steps.findLast(s => s.position < step.position && s.agentId === step.agentId && s.status === 'succeeded')?.provider ?? null
     const before = write ? await run.workspace!.edited() : []
     const access = write ? 'write' : task.route.project ? 'read' : 'none'
     let retried = false
@@ -553,7 +585,8 @@ export class Engine {
     let limited: ProviderId | null = null
     for (;;) {
       if (abort.signal.aborted) throw new ProviderError('cancelled', 'İptal edildi.')
-      const choice = this.#choose(step.agentId, options, this.#planned(task, step), exclude)
+      const choice = this.#choose(step.agentId, options, this.#planned(task, step), exclude, this.#authors(run.task, step), current, run.task.steps.filter(s => s.stage === step.stage && s.id !== step.id).flatMap(s => run.chosen.get(s.id) ?? s.provider ?? []))
+      run.chosen.set(step.id, choice.provider)
       if (choice.action === 'wait' || (choice.action === 'none' && limited)) {
         this.#setStep(task.id, step.id, { status: 'waiting', started_at: null, error: null })
         // Araç "doldu" derken gösterge birkaç yüzde kalmış diyebilir; aynı araca art arda gidilmesin.
@@ -671,6 +704,21 @@ export class Engine {
   }
   #canFix(run: Run) { return run.task.route.write && this.#options(run.task.id).rounds < this.#d.settings.get('tasks.fixRounds') }
 
+  /** Değişen kodu, yazandan başka bir asistan denetler. Denetim yapılamazsa iş kaybolmaz: uyarıyla sürer. */
+  async #crossReview(run: Run) {
+    const reviewer = this.#reviewer(run.task.route, run.task.steps)
+    if (!reviewer || !run.workspace || !(await this.#pendingDiff(run))) return
+    const last = run.task.steps.at(-1)!
+    const id = this.#addStep(run.task.id, last.position + 1, last.stage + 1, 'review', reviewer.id)
+    this.#set(run.task.id, {})
+    this.#event(run.task.id, 'stage', { text: 'Kod denetleniyor', agents: [reviewer.name] }, id)
+    try { await this.#execute(run, run.task.steps.find(s => s.id === id)!, false) } catch (error) {
+      if (run.abort.signal.aborted || this.#stopping) throw error
+      this.#setStep(run.task.id, id, { status: 'skipped' })
+      this.#event(run.task.id, 'warning', { text: `Kod denetlenmedi: ${(error as Error).message}` }, id)
+    }
+  }
+
   async #reviewRounds(run: Run) {
     if (!run.workspace) return
     const wants = run.task.steps.filter(s => s.kind === 'review' && s.status === 'succeeded' && parseVerdict(s.text).fix)
@@ -759,7 +807,7 @@ export class Engine {
 
   /** Görünen yanıt: işi yapan adımın metni, ardından denetim ve test notları. */
   #compose(task: Task) {
-    const clean = (s: TaskStep) => parseVerdict(parseRequests(parseFileBlocks(s.text).text).text).text
+    const clean = (s: TaskStep) => parseVerdict(stripPlan(parseRequests(parseFileBlocks(s.text).text).text)).text
     const done = task.steps.filter(s => s.text)
     if (done.length < 2) return done[0] ? clean(done[0]) : ''
     const main = done.findLast(s => s.kind === 'code') ?? done.findLast(s => s.kind === 'plan' && s.position >= task.route.steps.length)

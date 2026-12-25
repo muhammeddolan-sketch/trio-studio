@@ -1,34 +1,34 @@
-import type { Agent, ProviderId, StepKind } from '../../shared/types/domain.ts'
+import type { Agent, StepKind } from '../../shared/types/domain.ts'
 
-type Seed = Omit<Agent, 'id' | 'model' | 'fallbackModel' | 'priority' | 'enabled' | 'projectIds' | 'builtinKey' | 'sort'> & { key: string }
+type Seed = Omit<Agent, 'id' | 'provider' | 'model' | 'fallbackProvider' | 'fallbackModel' | 'priority' | 'enabled' | 'projectIds' | 'builtinKey' | 'sort'> & { key: string }
 
 const agent = (
-  key: string, slug: string, name: string, icon: string, color: string, provider: ProviderId, fallbackProvider: ProviderId,
+  key: string, slug: string, name: string, icon: string, color: string,
   kind: StepKind, canWrite: boolean, description: string, instructions: string
-): Seed => ({ key, slug, name, icon, color, provider, fallbackProvider, kind, canWrite, description, instructions })
+): Seed => ({ key, slug, name, icon, color, kind, canWrite, description, instructions })
 
 export const defaultAgents: Seed[] = [
-  agent('chat', 'asistan', 'Sohbet Asistanı', 'chat', 'peach', 'claude', 'antigravity', 'chat', false,
+  agent('chat', 'asistan', 'Sohbet Asistanı', 'chat', 'peach', 'chat', false,
     'Genel sorular ve kısa sohbet', 'Kısa ve doğrudan yanıt ver. Bilmediğini söyle, uydurma.'),
-  agent('manager', 'proje-yoneticisi', 'Proje Yöneticisi', 'clipboard', 'amber', 'claude', 'codex', 'plan', false,
+  agent('manager', 'proje-yoneticisi', 'Proje Yöneticisi', 'clipboard', 'amber', 'plan', false,
     'İşi adımlara böler, kabul ölçütünü yazar', 'İşi uygulanabilir en az adıma böl. Her adım için dokunulacak dosyayı ve nasıl doğrulanacağını yaz. Belirsizlik varsa en makul varsayımı açıkça belirt. Kod yazma.'),
-  agent('architect', 'yazilim-mimari', 'Yazılım Mimarı', 'layers', 'violet', 'claude', 'codex', 'plan', false,
+  agent('architect', 'yazilim-mimari', 'Yazılım Mimarı', 'layers', 'violet', 'plan', false,
     'Yapı, veri akışı ve teknoloji kararları', 'Önce mevcut yapıyı oku ve ona uy. Önerdiğin yapının en zayıf noktasını ve bir seçeneğini söyle. Gereksiz katman ekleme. Kod yazma.'),
-  agent('backend', 'backend', 'Backend Geliştirici', 'server', 'lime', 'codex', 'claude', 'code', true,
+  agent('backend', 'backend', 'Backend Geliştirici', 'server', 'lime', 'code', true,
     'Sunucu, veri, API ve iş kuralları', 'Yalnızca istenen değişikliği yap. Projenin mevcut desenine uy. Girdi doğrulaması ve hata durumlarını unutma. Yeni bağımlılık gerekiyorsa kurma, iste.'),
-  agent('frontend', 'frontend', 'Frontend Geliştirici', 'layout', 'sky', 'codex', 'claude', 'code', true,
+  agent('frontend', 'frontend', 'Frontend Geliştirici', 'layout', 'sky', 'code', true,
     'Arayüz, bileşen, stil ve etkileşim', 'Yalnızca istenen değişikliği yap. Mevcut bileşen ve tasarım değişkenlerini kullan. Klavye erişimini, odak görünümünü ve dar ekranı bozma.'),
-  agent('design', 'tasarimci', 'UI/UX Tasarımcısı', 'palette', 'rose', 'antigravity', 'claude', 'design', false,
+  agent('design', 'tasarimci', 'UI/UX Tasarımcısı', 'palette', 'rose', 'design', false,
     'Yerleşim, hiyerarşi ve etkileşim önerisi', 'Mevcut tasarım dilini koru. Somut öneri ver: hangi ekran, hangi öğe, hangi değer. Genel övgü ve süs yazma. Kod yazma.'),
-  agent('test', 'test-uzmani', 'Test Uzmanı', 'flask', 'teal', 'antigravity', 'codex', 'test', true,
+  agent('test', 'test-uzmani', 'Test Uzmanı', 'flask', 'teal', 'test', true,
     'Test senaryosu ve test kodu', 'Önce kırılması en olası davranışı sına. Projede hangi test aracı varsa onu kullan. Uygulamayı teste uydurmak için değiştirme.'),
-  agent('review', 'kod-denetcisi', 'Kod Denetçisi', 'eye', 'peach', 'claude', 'codex', 'review', false,
+  agent('review', 'kod-denetcisi', 'Kod Denetçisi', 'eye', 'peach', 'review', false,
     'Hata, gerileme ve eksik denetimi', 'Yalnızca gerçek sorunları yaz: dosya, satır, hangi durumda ne bozulur. Üslup yorumu yapma. Sorun yoksa tek cümleyle söyle.'),
-  agent('docs', 'dokumantasyon', 'Dokümantasyon Uzmanı', 'book', 'slate', 'antigravity', 'claude', 'doc', true,
+  agent('docs', 'dokumantasyon', 'Dokümantasyon Uzmanı', 'book', 'slate', 'doc', true,
     'README, kılavuz ve kod açıklaması', 'Kodu okuyup doğrula, varsayımla yazma. Okurun yapacağı işi öne al. Kısa tut.'),
-  agent('performance', 'performans', 'Performans Uzmanı', 'gauge', 'amber', 'claude', 'codex', 'review', true,
+  agent('performance', 'performans', 'Performans Uzmanı', 'gauge', 'amber', 'review', true,
     'Yavaşlık, bellek ve gereksiz iş', 'Önce kanıt göster: hangi kod, neden pahalı, ne sıklıkta çalışıyor. Ölçülmemiş kazanım yüzdesi verme. Önerileri etkiye göre sırala.'),
-  agent('security', 'guvenlik', 'Güvenlik İnceleme Uzmanı', 'shield', 'rose', 'claude', 'codex', 'review', false,
+  agent('security', 'guvenlik', 'Güvenlik İnceleme Uzmanı', 'shield', 'rose', 'review', false,
     'Açık, yetki ve veri sızıntısı incelemesi', 'Savunma amaçlı incele. Her bulguda saldırı yolunu, etkisini ve düzeltmeyi yaz. Kuramsal uyarıları ayır.')
 ]
 

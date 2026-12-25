@@ -12,6 +12,7 @@ The interface, code comments and internal docs are in Turkish. Names in the code
 
 - **Picks one tool per request.** Routing uses local rules, so it costs no quota. Write `@Claude`, `@Codex` or `@Antigravity` to choose yourself, or `@ekip` to run a team.
 - **Matches the model and effort to the work.** Chat and docs use a light model, code and reviews a medium one, plans, security and large jobs a heavy one. You can change both before sending.
+- **Picks the assistant by task and remaining quota.** An assistant with unused quota gets work too. Code is reviewed by a different assistant than the one that wrote it. A live to-do list ticks off as work finishes.
 - **Ready-made workers, your own team.** Build a team from the workers yourself, or let Trio suggest one from your project.
 - **Keeps tools out of your project folder.** They work on a copy that leaves out `.env` and other secret files. Trio takes the diff, checks your permission settings and writes the change. You can undo a whole task, one file, or one part of a file.
 - **Asks before running commands in your project.** A tool can only request a command. After you answer, the task goes on with the result. Checks such as tests run by themselves only if you approved them for that earlier. You can lift this for a project you trust, or make a project read-only.
@@ -36,7 +37,7 @@ Download `Trio-Studio-Setup-<version>.exe` from the [latest release](https://git
 
 **The setup file is not code-signed**, so Windows may warn that it protected your PC. To continue, choose **More info → Run anyway**. Each release lists the SHA-256 of its file. You can also build the setup yourself, as described below.
 
-From 0.7.2 on, the installed app checks GitHub for a new version when it starts, downloads it and installs it when you close the app. You can turn this off under Ayarlar → Genel → Otomatik güncelle. To update from an older version, run the newer setup over the old one. Chats, settings and backups are in `%APPDATA%\Trio Studio`. Updating and uninstalling both leave that folder alone, so delete it yourself if you want the data gone.
+From 0.7.2 on, the installed app checks GitHub for a new version when it starts and downloads it. From 0.7.4 on, it also checks every few hours while it is open. Press **Güncelle** in the title bar to install right away, or it installs when you close the app. You can turn this off under Ayarlar → Genel → Otomatik güncelle. To update from an older version, run the newer setup over the old one. Chats, settings and backups are in `%APPDATA%\Trio Studio`. Updating and uninstalling both leave that folder alone, so delete it yourself if you want the data gone.
 
 ## Run from source
 
@@ -66,7 +67,7 @@ Trio looks for each tool in its default install folder, in `PATH` and in npm's g
 
 ## Status
 
-Version 0.7.3, a personal project. The automated tests drive the real app, but the tool replies in them are simulated. A smaller set runs the real tools against a simulated model. It checks skills, MCP calls and running out of a limit, and that hooks and servers inside a project do not start by themselves.
+Version 0.7.4, a personal project. The automated tests drive the real app, but the tool replies in them are simulated. A smaller set runs the real tools against a simulated model. It checks skills, MCP calls and running out of a limit, and that hooks and servers inside a project do not start by themselves.
 
 With the real models, each of these has been tried once: a small edit per tool, a five-step team task that used all three, a small app written from scratch by Codex in under two minutes, and a question about an image to Claude and to Codex. Longer tasks and calls to an account service such as Gmail have not been tried.
 

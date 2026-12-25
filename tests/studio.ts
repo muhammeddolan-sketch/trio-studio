@@ -14,8 +14,9 @@ import { Skills } from '../src/main/skills/skills.ts'
 import type { SendInput, Task, TaskStatus } from '../src/shared/types/domain.ts'
 import { closers, core } from './helpers.ts'
 
-/** Aynı aşamada iki uzman, sonra kod, sonra iki denetçi: aşamaları ve eşzamanlılığı sınayan testlerin ekibi. */
+/** Aynı aşamada iki uzman, sonra kod, sonra iki denetçi: aşamaları ve eşzamanlılığı sınayan testlerin ekibi. Test uzmanı ayrı araçta: biri düşerken öbürünün sürdüğü görülsün. */
 export function fullTeam(agents: Agents) {
+  agents.update(agents.list().find(a => a.builtinKey === 'test')!.id, { provider: 'antigravity', fallbackProvider: 'codex' })
   const members = ([['manager', 'plan', 1], ['design', 'design', 1], ['frontend', 'code', 2], ['review', 'review', 3], ['test', 'test', 3]] as const)
     .map(([key, kind, stage]) => ({ agentId: agents.list().find(a => a.builtinKey === key)!.id, kind, stage, enabled: true }))
   return agents.saveTeam(null, { name: 'Beşli', description: '', members })
@@ -29,6 +30,8 @@ export async function studio(files: Record<string, string | Buffer> = {}, quota:
   const stateFile = path.join(c.dir, 'durum.json')
   const setQuota = (q: typeof quota) => fs.writeFileSync(stateFile, JSON.stringify({ quota: q }))
   setQuota(quota)
+  // Kendi testi dışında kapalı: her yazma görevine bir çağrı daha eklerdi.
+  c.settings.set('tasks.crossReview', false)
   const agents = new Agents(c.db, c.bus)
   const permissions = new Permissions(c.db, c.bus, c.settings)
   const internet = { on: true }

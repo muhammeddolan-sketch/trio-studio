@@ -33,6 +33,8 @@ export async function walk(root: string, options: { excludes?: string[]; signal?
     const items = await fs.readdir(path.join(root, dir), { withFileTypes: true }).catch(() => [])
     // Derleyicinin kendi önbellek işareti: adı `target` olmayan Rust çıktısı da böyle tanınır.
     if (dir && items.some(i => i.name === 'CACHEDIR.TAG')) return
+    // Test ve ölçüm araçlarının bıraktığı Chromium tarayıcı profili: binlerce dosya ve oturum anahtarı taşır.
+    if (dir && ['Local State', 'Default'].every(name => items.some(i => i.name === name))) return
     if (items.some(i => i.name === '.gitignore' && i.isFile())) {
       const text = await fs.readFile(path.join(root, dir, '.gitignore'), 'utf8').catch(() => '')
       chain = [...chain, { base: dir, rules: ignore().add(text) }]

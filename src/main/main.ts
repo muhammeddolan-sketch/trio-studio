@@ -98,24 +98,39 @@ function serve(request: Request) {
   } catch { return new Response(null, { status: 404 }) }
 }
 
-async function checkUpdates() {
-  if (!app.isPackaged || testDir || !studio.settings.get('general.autoUpdate')) return
-  const failed = () => {
-    if (!quitting) send({ type: 'toast', kind: 'error', text: 'Güncelleme alınamadı. Sonraki açılışta tekrar denenecek.' })
+/** Trio açık kaldığı sürece yeni sürüme bu aralıkla bakılır. */
+const updateEvery = 3 * 3_600_000
+let ready: { version: string; install: () => void } | null = null
+
+/** Açılışta ve düzenli aralıkla bakar. İnen sürüm "Güncelle" düğmesiyle hemen, basılmazsa kapanışta kurulur. */
+function watchUpdates() {
+  if (!app.isPackaged || testDir) return
+  const { autoUpdater } = createRequire(import.meta.url)('electron-updater') as typeof import('electron-updater')
+  const enabled = () => studio.settings.get('general.autoUpdate')
+  let told = false
+  const check = async () => {
+    if (quitting || !enabled()) return
+    await autoUpdater.checkForUpdates().catch(() => {}) // Hata olayı aşağıda işlenir.
   }
-  try {
-    const { autoUpdater } = createRequire(import.meta.url)('electron-updater') as typeof import('electron-updater')
-    autoUpdater.autoDownload = true
-    autoUpdater.autoInstallOnAppQuit = true
-    studio.bus.on(event => {
-      if (event.type === 'settings') autoUpdater.autoInstallOnAppQuit = studio.settings.get('general.autoUpdate')
-    })
-    autoUpdater.on('error', failed)
-    autoUpdater.on('update-downloaded', info => {
-      if (!quitting && autoUpdater.autoInstallOnAppQuit) send({ type: 'toast', kind: 'info', text: `Trio Studio ${info.version} kapanışta kurulacak.` })
-    })
-    await autoUpdater.checkForUpdates().catch(() => {}) // Hata olayı yukarıda işlenir.
-  } catch { failed() }
+  autoUpdater.autoDownload = true
+  autoUpdater.autoInstallOnAppQuit = enabled()
+  studio.bus.on(event => { if (event.type === 'settings') autoUpdater.autoInstallOnAppQuit = enabled() })
+  autoUpdater.on('error', () => {
+    // İnternet kesikken her denemede uyarmasın: açılış başına bir kez.
+    if (!quitting && !told) send({ type: 'toast', kind: 'error', text: 'Güncelleme alınamadı. Birkaç saat sonra tekrar denenecek.' })
+    told = true
+  })
+  autoUpdater.on('update-downloaded', ({ version }) => {
+    if (quitting || ready?.version === version) return
+    ready = { version, install: () => {
+      // Kurulum başlatılamazsa Trio kapalı kalmasın.
+      autoUpdater.once('error', () => { app.relaunch(); app.quit() })
+      autoUpdater.quitAndInstall(true, true)
+    } }
+    send({ type: 'update', version })
+  })
+  void check()
+  setInterval(check, updateEvery)
 }
 
 function createWindow() {
@@ -135,7 +150,7 @@ function createWindow() {
     window?.setTitleBarOverlay({ ...overlay, height: Math.round(40 * scale) })
   }
   window.once('ready-to-show', () => {
-    void checkUpdates()
+    watchUpdates()
     zoom()
     if (saved.maximized) window?.maximize()
     // Test penceresi odağı almaz: ne çalışan kullanıcıyı böler ne de öbür test penceresindeki sürüklemeyi keser.
@@ -176,9 +191,10 @@ async function online() {
   return Promise.any(['api.anthropic.com', 'chatgpt.com', 'www.googleapis.com'].map(host => session.defaultSession.resolveHost(host))).then(() => true, () => false)
 }
 
-async function quit(restart?: () => void) {
+/** `install`: çıkış yerine güncellemeyi kurar; Trio'yu kurulum yeniden açar. */
+async function quit(restart?: () => void, install?: () => void) {
   if (quitting) return
-  const running = studio.settings.get('general.confirmClose') ? studio.engine.runningCount() : 0
+  const running = install || studio.settings.get('general.confirmClose') ? studio.engine.runningCount() : 0
   if ((running || unsaved) && window) {
     const { response } = await dialog.showMessageBox(window, {
       type: 'question', message: [unsaved && `${unsaved} dosya kaydedilmedi`, running && `${running} görev sürüyor`].filter(Boolean).join(', '),
@@ -192,7 +208,8 @@ async function quit(restart?: () => void) {
   // Kapanırken geç gelen hata Electron'un hata penceresini açıp süreci arkada asılı bırakmasın.
   process.on('uncaughtException', error => console.error('Kapanırken:', error))
   await studio.stop().catch(error => console.error(error))
-  app.quit()
+  if (install) install()
+  else app.quit()
 }
 
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -258,8 +275,12 @@ else {
       openFolder: folder => { void shell.openPath(folder) },
       openExternal: url => { void shell.openExternal(url) },
       capture: () => capture(),
-      info: () => ({ version: app.getVersion(), electron: process.versions.electron, node: process.versions.node, packaged: app.isPackaged }),
-      restart: quit,
+      info: () => ({ version: app.getVersion(), electron: process.versions.electron, node: process.versions.node, packaged: app.isPackaged, update: ready?.version ?? null }),
+      restart: prepare => quit(prepare),
+      update: () => {
+        if (!ready) throw new Error('Hazır güncelleme yok.')
+        return quit(undefined, ready.install)
+      },
       unsaved: count => { unsaved = count }
     })
     const reply = async (event: IpcMainInvokeEvent, run: () => unknown) => {

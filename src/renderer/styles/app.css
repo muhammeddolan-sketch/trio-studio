@@ -2,6 +2,8 @@
 .titlebar { height: var(--bar); flex: none; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 14px; width: env(titlebar-area-width, 100%); -webkit-app-region: drag; min-width: 0 }
 .titlebar button { -webkit-app-region: no-drag }
 .whats-new { flex: none; color: var(--violet); white-space: nowrap } .whats-new:hover { text-decoration: underline; text-underline-offset: 3px }
+/* Güncelleme beklerken dar pencerede yer ona kalır; en darda kapanışta kurulur. */
+@media (max-width: 560px) { .titlebar:has(.update) .whats-new { display: none } }
 /* Geniş pencerede tam orta; darda düğmelere binmesin diye boşluğun ortası. */
 @media (min-width: 1060px) { .whats-new { position: absolute; left: 50vw; transform: translateX(-50%) } .title-project { max-width: calc(50vw - 200px) } }
 .release + .release { margin-top: 18px } .release h3 { display: flex; align-items: baseline; gap: 8px; font-weight: 600; color: var(--violet) } .release ul { display: grid; gap: 4px; margin-top: 6px; padding-left: 18px; list-style: disc; color: var(--dim); user-select: text }
@@ -79,6 +81,11 @@ aside.right.over { position: absolute; inset: 0 0 0 auto; width: min(320px, 90%)
 .task-note { color: var(--amber); font-size: 12px; overflow-wrap: anywhere }
 .steps { display: grid; gap: 7px; grid-template-columns: minmax(0, 1fr) } .step-head { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 9px } .step-head b { color: var(--ink); font-weight: 500 } .step-head small { display: flex; align-items: center; gap: 6px }
 .steps [data-status=succeeded] > .step-head > .icon { color: var(--lime) } .steps [data-status=failed] > .step-head > .icon { color: var(--peach) } .steps [data-status=waiting], .steps [data-status=skipped] { opacity: .65 }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+.jobs, .jobs ul { display: grid; gap: 7px; grid-template-columns: minmax(0, 1fr) } .jobs { margin: 2px 0 4px } .jobs .nested { margin: 7px 0 2px 21px }
+.job { display: flex; align-items: baseline; gap: 9px; min-width: 0; font-size: 13px; color: var(--dim) } .job > span:last-child, .job b { overflow-wrap: anywhere } .job b { font-weight: 500 } .job small { display: flex; align-items: center; gap: 6px }
+.job-mark { width: 14px; height: 14px; flex: none; display: grid; place-items: center; align-self: flex-start; margin-top: 3px } .job-empty { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--faint) }
+.job[data-state=now] { color: var(--ink) } .job[data-state=done] .icon { color: var(--lime) } .job[data-state=bad] .icon { color: var(--peach) }
 .step-text { margin: 6px 0 4px 21px; max-height: 340px; overflow: auto } .step-text .md { font-size: 13px }
 .events { display: grid; gap: 3px; margin: 4px 0 0 21px; font-size: 12px; grid-template-columns: minmax(0, 1fr) } .task > .events { margin-left: 0 } .events:empty { display: none } .events li { display: flex; gap: 7px; align-items: center; min-width: 0 } .events span { flex: 0 1 auto; overflow-wrap: anywhere; min-width: 0 } .events code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); flex: 1 1 60px; min-width: 0 } .events .bad { color: var(--peach) } .events .warn { color: var(--amber) } .events .good { color: var(--lime) }
 .changes { background: var(--panel); border-radius: 11px; padding: 8px; display: grid; gap: 2px; grid-template-columns: minmax(0, 1fr) } .changes.waiting { background: var(--warn-soft) } .changes > header { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 0 0 4px 6px; min-height: 28px } .changes b.grow { overflow-wrap: anywhere } .changes p { padding: 2px 6px; color: var(--dim); overflow-wrap: anywhere } .risk { color: var(--peach) }
@@ -137,7 +144,7 @@ aside.right.over { position: absolute; inset: 0 0 0 auto; width: min(320px, 90%)
 }
 @media (max-width: 460px) { .brand-name, .who-label, .title-project { display: none } .pages .icon { display: none } .compose-box .model { display: none } .setting { gap: 6px } .setting .select { min-width: 90px } .preview .pane-bar { padding-inline: 4px; gap: 2px } .address { min-width: 48px } }
 @media (max-width: 520px) { .brand-name { display: none } }
-@media (max-width: 330px) { .pages span { display: none } .pages .icon { display: block } .titlebar { padding-left: 8px } .titlebar .grow { flex: 0 } .titlebar > .icon, .whats-new { display: none } .diff-layout header { flex-wrap: wrap } }
+@media (max-width: 330px) { .pages span { display: none } .pages .icon { display: block } .titlebar { padding-left: 8px } .titlebar .grow { flex: 0 } .titlebar > .icon, .whats-new, .update { display: none } .diff-layout header { flex-wrap: wrap } }
 @media (max-height: 460px) {
   .chat-inner { gap: 12px } .composer { padding-bottom: 6px; gap: 4px } .compose-box { padding: 6px; gap: 3px; border-radius: 12px } .chips { max-height: 28px } .route { max-height: 26px } .start p { display: none } .start { padding: 6px 0 } .start h1, .welcome h1 { font-size: 22px } aside { overflow: auto } .side-chats, .side-files { flex: 0 0 auto; min-height: 150px } .side-files.closed { min-height: 0 } .welcome { padding: 12px } .welcome > div { gap: 10px } .dialog-body { gap: 8px }
   .diff-layout { flex: none } .diff-layout > nav { max-height: 62px } .diff { flex: none; height: 180px } .commit .field { min-height: 0; height: 32px; padding-block: 5px }

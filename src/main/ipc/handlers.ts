@@ -27,11 +27,13 @@ export interface Desktop {
   openExternal: (url: string) => void
   /** Önizlenen sayfanın görüntüsü. */
   capture: () => Promise<Buffer>
-  info: () => { version: string; electron: string; node: string; packaged: boolean }
+  info: () => { version: string; electron: string; node: string; packaged: boolean; update: string | null }
   /** Kaydedilmemiş dosya sayısı; pencere kapanırken sorulur. */
   unsaved: (count: number) => void
   /** Kullanıcı kapanışı onaylarsa `prepare` çalışır ve uygulama yeniden açılır. */
   restart: (prepare: () => void) => Promise<void>
+  /** İnen sürümü kurar ve Trio'yu yeniden açar; süren görev veya kaydedilmemiş dosya varsa önce sorar. */
+  update: () => Promise<void>
 }
 
 const h = <I, O>(input: Schema<I>, run: (input: I) => O | Promise<O>) => ({ input, run })
@@ -44,7 +46,7 @@ const withId = s.object({ id })
 const inProject = s.object({ projectId: id })
 const attachment: Schema<Attachment> = s.object({ id, name: s.string(160, 1), kind: s.oneOf('image', 'file'), size: s.int() })
 const agentShape = {
-  name: s.string(60, 1), icon: s.string(30), color: s.string(20), description: s.string(300), provider, model: s.nullable(s.string(100)),
+  name: s.string(60, 1), icon: s.string(30), color: s.string(20), description: s.string(300), provider: s.nullable(provider), model: s.nullable(s.string(100)),
   fallbackProvider: s.nullable(provider), fallbackModel: s.nullable(s.string(100)), kind, instructions: s.string(8000), canWrite: s.boolean(),
   priority: s.oneOf('low', 'normal', 'high'), enabled: s.boolean(), projectIds: s.nullable(s.array(id, 500))
 }
@@ -67,6 +69,7 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
 
   return {
     'app.info': h(s.none(), () => ({ ...desktop.info(), dir: studio.dir, corruptFile: studio.corruptFile, restoredAt: studio.restoredAt })),
+    'app.update': h(s.none(), () => desktop.update()),
     'app.external': h(s.object({ url: s.string(2000, 8) }), ({ url }) => {
       if (!/^https?:\/\//i.test(url)) throw new Error('Yalnızca web adresi açılabilir.')
       desktop.openExternal(url)

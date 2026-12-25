@@ -1,5 +1,13 @@
 /** Yeni sürüm en üste eklenir; ilk kayıt package.json sürümüyle aynı olmalı (tests/unit/changelog.test.ts). */
 export const releases: { version: string; date: string; items: string[] }[] = [
+  { version: '0.7.4', date: '25 Aralık 2026', items: [
+    'Çalışırken yapılacaklar listesi görünür: biten iş tiklenir, süren işin yanında dönen simge durur. Araç ayrıntısı satıra basınca açılır.',
+    'Hazır uzmanlar tek asistana bağlı değil: her adımda işe uygunluğa ve kalan kotaya bakılır, boş duran asistan da kullanılır.',
+    'Trio açıkken de birkaç saatte bir yeni sürüme bakar ve arka planda indirir.',
+    'Yeni sürüm inince üst çubukta "Güncelle" düğmesi çıkar: basınca kurulur, Trio yeniden açılır.',
+    'Bir asistanın yazdığı kodu artık başka bir asistan denetler. Şart bulduğu hata projeye yazılmadan düzeltilir. Ayarlar → Görevler\'den kapatılabilir.',
+    'Test araçlarının bıraktığı tarayıcı profilleri kopyalanmaz, anahtar uyarısı görev başına bir kez çıkar.'
+  ] },
   { version: '0.7.3', date: '25 Aralık 2026', items: [
     'Model işin ağırlığına göre seçilir: sohbet ve belge hafif, kod orta, plan ve güvenlik ağır modelle yapılır.',
     'Efor ayarı: Otomatik\'te işin ağırlığına göre seçilir, istersen yazma alanından değiştirirsin.',

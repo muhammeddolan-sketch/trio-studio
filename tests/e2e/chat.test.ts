@@ -90,3 +90,24 @@ test('taslak, sohbet ve proje yeniden açılışta durur', async () => {
   await t.page.locator('.message.user', { hasText: 'Selam' }).first().waitFor()
   assert.deepEqual(t.errors, [])
 })
+
+test('yapılacaklar listesi canlı ilerler, denetim ayrı iş olarak görünür', async () => {
+  const set = (value: boolean) => t.page.evaluate(v => (window as any).trio.call('settings.set', { key: 'tasks.crossReview', value: v }), value)
+  await set(true)
+  try {
+    await t.page.getByLabel('Mesaj', { exact: true }).fill('src/giris.css rengini düzelt [liste:Dosyayı oku|Rengi değiştir|Sonucu denetle] [yaz:src/giris.css=.giris { color: blue }] [bekle:2500]')
+    await t.page.getByText(/^Sonra .+ denetler$/).waitFor()
+    await t.page.getByLabel('Mesaj', { exact: true }).press('Enter')
+    const jobs = t.page.locator('.jobs').last()
+    const states = (selector: string) => jobs.locator(selector).evaluateAll(rows => rows.map(r => (r as HTMLElement).dataset.state).join())
+    await until(async () => await jobs.count() && await states('.job') === 'done,now,todo')
+    assert.equal(await jobs.locator('.spinner').count(), 1)
+    assert.equal(await t.page.getByText(/trio-liste|TRIO-ADIM/).count(), 0)
+    if (process.env.TRIO_SHOTS) await t.page.screenshot({ path: `${process.env.TRIO_SHOTS}/liste.png` })
+    await until(async () => await jobs.count() && await states(':scope > li > .job') === 'done,now')
+    assert.equal(await states('.nested .job'), 'done,done,done')
+    if (process.env.TRIO_SHOTS) await t.page.screenshot({ path: `${process.env.TRIO_SHOTS}/liste-denetim.png` })
+    await t.page.locator('.message').last().getByRole('button', { name: 'Geri al', exact: true }).waitFor()
+    assert.equal(await t.page.getByText(/trio-liste|TRIO-ADIM/).count(), 0)
+  } finally { await set(false) }
+})

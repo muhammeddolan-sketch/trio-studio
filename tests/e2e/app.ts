@@ -44,6 +44,8 @@ export async function openApp(files: Record<string, string> = {}, { live, env: e
     let page = app.windows().find(isMain)
     while (!page) { const next = await app.waitForEvent('window', { timeout: 15_000 }); await next.waitForURL(/^(app|file):/).catch(() => {}); page = [next, ...app.windows()].find(isMain) }
     page.setDefaultTimeout(10_000)
+    // Kendi testi dışında kapalı: her yazma görevine bir çağrı daha eklerdi.
+    if (!live) await page.evaluate(async () => { while (!('trio' in window)) await new Promise(r => setTimeout(r, 20)); await (window as any).trio.call('settings.set', { key: 'tasks.crossReview', value: false }) })
     page.on('pageerror', e => errors.push(e.message))
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
     return { app, page }

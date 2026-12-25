@@ -115,3 +115,20 @@ test('gerçek pencerede en küçük boyut ve %200 yakınlaştırma', async () =>
   }
   assert.deepEqual(t.errors, [])
 })
+
+test('Güncelle düğmesi yalnız sürüm inince çıkar, dar pencerede pencere düğmelerine binmez', async () => {
+  const button = t.page.getByRole('button', { name: 'Güncelle', exact: true })
+  await resize(t, 1000, 640, 1)
+  assert.equal(await button.count(), 0)
+  await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send('trio:event', { type: 'update', version: '9.9.9' }))
+  await button.waitFor()
+  for (const [w, h, scale] of [[480, 400, 1], [480, 400, 2], [700, 400, 1], [1000, 640, 1.5], [1000, 640, 1]] as const) {
+    await resize(t, w, h, scale)
+    if (shots) await t.page.screenshot({ path: `${shots}/guncelle-${w}x${h}-${scale}.png` })
+    assert.deepEqual(await inspect(), [], `${w}x${h} %${scale * 100}`)
+    const [right, area] = await t.page.evaluate(() => [Math.max(...[...document.querySelectorAll('.titlebar button')].map(b => b.getBoundingClientRect().right)), (navigator as unknown as { windowControlsOverlay: { getTitlebarAreaRect: () => DOMRect } }).windowControlsOverlay.getTitlebarAreaRect().right])
+    assert.ok(right! <= area! + 1, `düğmeler ${right}, sınır ${area}`)
+  }
+  await button.click()
+  await t.page.getByText('Hazır güncelleme yok.').waitFor()
+})

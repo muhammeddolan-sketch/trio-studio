@@ -116,4 +116,14 @@ CREATE TABLE obsidian_sync(
 ALTER TABLE task_steps ADD COLUMN effort TEXT;
 UPDATE settings SET key=replace(key, '.economy', '.medium') WHERE key LIKE 'providers.%.economy';
 `
+}, {
+  // Boş sağlayıcı otomatik seçimdir. Kullanıcının değiştirmediği hazır uzmanlar sabit asistandan çıkar.
+  version: 3,
+  sql: `
+UPDATE agents SET provider='', fallback_provider=NULL
+WHERE model IS NULL AND fallback_model IS NULL AND (builtin_key, provider, fallback_provider) IN (VALUES
+  ('chat','claude','antigravity'), ('manager','claude','codex'), ('architect','claude','codex'), ('backend','codex','claude'),
+  ('frontend','codex','claude'), ('design','antigravity','claude'), ('test','antigravity','codex'), ('review','claude','codex'),
+  ('docs','antigravity','claude'), ('performance','claude','codex'), ('security','claude','codex'));
+`
 }]

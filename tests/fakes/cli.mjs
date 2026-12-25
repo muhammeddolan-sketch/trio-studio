@@ -138,12 +138,22 @@ if (args[0] === 'app-server') {
     say.push(content)
   }
   say.push(...mark('metin'))
+  // [liste:a|b]: ilk madde bitmiş, ikincisi sürerken [bekle] ile durur; sonunda [yarim] yoksa hepsi biter.
+  const [todo] = canWrite ? mark('liste') : []
+  if (todo) {
+    if (!prompt.includes('İş listen var')) say.push('```trio-liste\n' + todo.split('|').map(x => `- ${x}`).join('\n') + '\n```')
+    say.push('TRIO-ADIM: 2')
+    const live = say.join('\n\n')
+    if (provider === 'codex') out({ type: 'item.completed', item: { id: 'ara', type: 'agent_message', text: live, phase: 'commentary' } })
+    if (provider === 'claude') out({ type: 'assistant', message: { content: [{ type: 'text', text: live }] } })
+  }
   if (provider === 'claude') { out({ type: 'stream_event', event: { delta: { type: 'text_delta', text: 'Yarım ' } } }) }
   // [bekle:500] hepsini, [bekle:claude:500] yalnız o aracı bekletir.
   for (const m of mark('bekle').map(m => m.split(':'))) if (m.length === 1 || m[0] === provider) await sleep(Number(m.at(-1)))
   for (const c of mark('istek')) say.push('```trio-istek\n' + JSON.stringify({ komut: c, neden: 'Gerekli' }) + '\n```')
   for (const c of mark('hafiza')) say.push('```trio-hafiza\n' + JSON.stringify({ tur: 'karar', metin: c }) + '\n```')
   if (review) say.push(request.includes('[duzelt]') ? 'Hata var\nTRIO-SONUÇ: DÜZELT' : 'TRIO-SONUÇ: ONAY')
+  if (todo && (!request.includes('[yarim]') || prompt.includes('İş listen var'))) say.push('TRIO-ADIM: BİTTİ')
   const text = say.join('\n\n')
   // Durum dosyasındaki "fail" görev sürerken de değişebilir: bağlantının yarıda kopması böyle benzetilir.
   // "failIn" yalnız denetimi (review) veya düzeltme turunu (fixing) düşürür.

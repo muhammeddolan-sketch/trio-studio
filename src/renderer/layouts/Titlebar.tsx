@@ -1,9 +1,10 @@
 import { useMemo } from 'react'
 import { Brand, Icon } from '../components/icons.tsx'
 import { openPopover } from '../components/popover.tsx'
-import { IconButton } from '../components/ui.tsx'
+import { attempt, Button, IconButton } from '../components/ui.tsx'
 import { QuotaDetails } from '../features/quota/Quota.tsx'
 import { activeStatuses, busyStatuses } from '../lib/format.ts'
+import { call } from '../lib/api.ts'
 import { app, currentProject, show } from '../stores/app.ts'
 import { toggle, type Mode } from './Shell.tsx'
 
@@ -19,6 +20,7 @@ export function Titlebar({ mode }: { mode: Mode }) {
     return left.length ? Math.floor(Math.min(...left)) : null
   }, [quotas, providers])
   const busy = tasks.some(t => busyStatuses.includes(t.status))
+  const update = app.use(s => s.update)
   const active = tasks.filter(t => activeStatuses.includes(t.status)).length
 
   return <header className="titlebar">
@@ -27,6 +29,7 @@ export function Titlebar({ mode }: { mode: Mode }) {
     <span className="grow" />
     <button type="button" className="whats-new" onClick={() => show({ kind: 'changelog' })}>Ne eklendi?</button>
     <span className="grow" />
+    {update && <Button small look="primary" className="update" data-tip={`Trio Studio ${update} hazır. Basınca kurulur ve Trio yeniden açılır.`} onClick={() => attempt(async () => { await call('app.update') })}>Güncelle</Button>}
     {active > 0 && project && <button type="button" className="pill" onClick={() => { app.set({ rightTab: 'tasks' }); if (mode === 'wide' ? !layout.rightOpen : mode === 'mid' ? !overlay : true) toggle('right', mode) }}>{busy ? <span className="spinner" /> : <span className="dot warn" />}{active}<span className="wide-only"> görev</span></button>}
     <button type="button" className={`pill${low !== null && low <= 20 ? ' low' : ''}`} aria-label={`Limitler, en düşük kalan ${low === null ? 'bilinmiyor' : `yüzde ${low}`}`} data-tip="Kalan limitler" onClick={e => openPopover(e.currentTarget, <QuotaDetails />, { width: 340, label: 'Kalan limitler' })}>
       <Icon name="gauge" size={15} /><b>{low === null ? '–' : `%${low}`}</b></button>

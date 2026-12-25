@@ -87,7 +87,7 @@ export function Composer({ mode }: { mode: Mode }) {
       ...(skills ?? []).filter(k => k.name.toLowerCase().includes(token.slice(1).toLowerCase()) && !slash.some(([name]) => name === k.name))
         .sort((a, b) => Number(b.name.toLowerCase().startsWith(token.slice(1).toLowerCase())) - Number(a.name.toLowerCase().startsWith(token.slice(1).toLowerCase()))).map(k => ({ insert: `/${k.name}`, label: `/${k.name}`, hint: k.description || 'Skill', icon: 'book' as const }))]
     : [...providerIds.map(p => ({ insert: `@${providerNames[p]}`, label: providerNames[p], hint: 'Bu araçla çalış', provider: p })), { insert: '@ekip', label: 'Ekip', hint: 'Birden fazla uzman', icon: 'users' as const },
-      ...usable.map(a => ({ insert: `@${a.slug}`, label: a.name, hint: a.description, provider: a.provider }))].filter(s => lower(s.insert).slice(1).startsWith(lower(token).slice(1)) || lower(s.label).startsWith(lower(token).slice(1)))
+      ...usable.map(a => ({ insert: `@${a.slug}`, label: a.name, hint: a.description, ...(a.provider ? { provider: a.provider } : { icon: 'users' as const }) }))].filter(s => lower(s.insert).slice(1).startsWith(lower(token).slice(1)) || lower(s.label).startsWith(lower(token).slice(1)))
   const active = Math.min(at, suggestions.length - 1)
   useEffect(() => setAt(0), [token])
   const pick = (s: Suggestion) => {
@@ -163,6 +163,7 @@ export function Composer({ mode }: { mode: Mode }) {
         data-tip={[kindNames[s.kind], providerNames[s.provider] + (s.model ? ` ${s.model}` : ''), `${effortNames[s.effort]} efor`, s.left !== null ? `%${Math.round(s.left)} kota` : '', s.note, team ? (off ? 'Eklemek için tıkla' : 'Atlamak için tıkla') : ''].filter(Boolean).join(' · ')} onClick={() => flip(i)}>
         <ProviderMark id={s.provider} />{s.agentName}{s.blocked && <Icon name="alert" size={12} />}</button> })}
       {!team && steps[0]!.note && <small>{steps[0]!.note}</small>}
+      {plan!.route.review && <small data-tip="Kod değişirse farkı inceler. Ayarlar → Görevler'den kapatabilirsin.">Sonra {providerNames[plan!.route.review]} denetler</small>}
     </div>}
     <UnsavedHint text="Asistan diskteki halini görür." />
     <div className="compose-box">
@@ -182,7 +183,7 @@ export function Composer({ mode }: { mode: Mode }) {
         <IconButton icon="server" label="Ollama ile yerel soru" onClick={() => setLocal(true)} />
         <input ref={picker} type="file" multiple hidden onChange={e => { void attachDropped([...e.target.files!]); e.target.value = '' }} />
         <Select label="Kim çalışsın" className="who" value={who} options={whoOptions} onChange={choose} />
-        {modelOf && models.length > 0 && <Select label="Model" className="model" value={model} onChange={v => editDraft({ model: v, ...(v && !agentId ? { provider: modelOf, teamId: null } : {}) })} options={[{ value: null as string | null, label: single && !model ? `Otomatik: ${models.find(m => m.id === single.model)?.name ?? single.model ?? 'aracın modeli'}` : 'Otomatik model' }, ...models.map(m => ({ value: m.id, label: m.name, hint: m.group }))]} />}
+        {modelOf && models.length > 0 && <Select label="Model" className="model" value={model} onChange={v => editDraft({ model: v, ...(v && !agentId ? { provider: modelOf, teamId: null } : v && !agents.find(a => a.id === agentId)?.provider ? { provider: modelOf } : {}) })} options={[{ value: null as string | null, label: single && !model ? `Otomatik: ${models.find(m => m.id === single.model)?.name ?? single.model ?? 'aracın modeli'}` : 'Otomatik model' }, ...models.map(m => ({ value: m.id, label: m.name, hint: m.group }))]} />}
         <Select label="Efor" className="model" value={effort} onChange={v => editDraft({ effort: v })} options={[{ value: null as Effort | null, label: single && !effort ? `Otomatik efor: ${effortNames[single.effort].toLocaleLowerCase('tr')}` : 'Otomatik efor', hint: 'İşin ağırlığına göre' }, ...efforts.map(e => ({ value: e as Effort | null, label: `${effortNames[e]} efor` }))]} />
         <span className="grow" />
         {running && !ready ? <IconButton icon="stop" className="send stop" label="Durdur" onClick={() => attempt(() => call('tasks.cancel', { id: running.id }))} />

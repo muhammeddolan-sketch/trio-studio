@@ -95,7 +95,7 @@ Trio limit hatasında önce kotayı okur, sonra öbür araca geçer. Başka ara�
 
 NSIS, tek tıkla, yalnız o kullanıcıya. Veri (`%APPDATA%\Trio Studio`) kurulum klasörünün dışındadır; güncelleme ve kaldırma ona uğramaz. Kısayoldaki kimlik `main.ts` içindeki `setAppUserModelId` ile aynıdır, ayrılırsa Windows bildirimleri gelmez.
 
-Güncelleme `electron-updater` ile GitHub sürümünden gelir: açılışta iner, kapanışta kurulur. Her sürüme kurulum dosyasıyla birlikte aynı derlemenin `latest.yml` dosyası da eklenir; eksikse açılışta "Güncelleme alınamadı" bildirimi çıkar. Dosya imzasız olduğu için denetim yalnız `latest.yml` içindeki SHA-512 ve HTTPS'e dayanır.
+Güncelleme `electron-updater` ile GitHub sürümünden gelir: açılışta ve açıkken üç saatte bir bakılır; inen sürüm üst çubuktaki Güncelle ile hemen, basılmazsa kapanışta kurulur. Her sürüme kurulum dosyasıyla birlikte aynı derlemenin `latest.yml` dosyası da eklenir; eksikse açılışta "Güncelleme alınamadı" bildirimi çıkar. Dosya imzasız olduğu için denetim yalnız `latest.yml` içindeki SHA-512 ve HTTPS'e dayanır.
 
 ## Teknoloji
 

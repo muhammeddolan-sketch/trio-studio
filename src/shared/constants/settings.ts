@@ -74,6 +74,7 @@ export const settingDefs = {
   'tasks.timeoutMinutes': def(15, s.int(1, 90)),
   'tasks.fixRounds': def(1, s.int(0, 3)),
   'tasks.commandRounds': def(10, s.int(0, 10)),
+  'tasks.crossReview': def(true, s.boolean()),
   'tasks.docs': def(false, s.boolean()),
   'obsidian.enabled': def(false, s.boolean()),
   'obsidian.vault': def<string | null>(null, text()),

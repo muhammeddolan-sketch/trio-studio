@@ -7,7 +7,7 @@ import { withEffort } from '../../src/shared/models.ts'
 import { choose, remaining } from '../../src/main/orchestrator/policy.ts'
 import { parseInput, routeMessage } from '../../src/main/orchestrator/router.ts'
 import { classifyCommand, Permissions } from '../../src/main/permissions/permissions.ts'
-import type { ProviderId, QuotaState } from '../../src/shared/types/domain.ts'
+import type { ProviderId, QuotaState, StepKind } from '../../src/shared/types/domain.ts'
 import { core } from '../helpers.ts'
 
 const t = core()
@@ -153,7 +153,7 @@ test('uzman ve ekip yaşam döngüsü', () => {
 const now = Date.now()
 const quota = (provider: ProviderId, left: number, group = provider === 'antigravity' ? 'Gemini' : '', resetAt: number | null = now + 1e6): QuotaState =>
   ({ provider, status: 'ready', updatedAt: now, error: null, rows: [{ group, label: '5 saat', window: '5h', left, resetAt }, { group, label: 'Haftalık', window: 'week', left: 100, resetAt }] })
-const developer = agents.list().find(a => a.builtinKey === 'backend')!
+const developer = { ...agents.list().find(a => a.builtinKey === 'backend')!, provider: 'codex' as const, fallbackProvider: 'claude' as const }
 const models = {
   claude: ['fable', 'opus', 'sonnet', 'haiku'], codex: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-sol', 'gpt-6-luna'],
   antigravity: ['neon-high', 'neon-medium', 'neon-low', 'carbon-medium', 'carbon-high', 'hydrogen-high', 'hydrogen-xhigh', 'hydrogen-low'].map(n => `gemini-4-${n}`)
@@ -181,6 +181,24 @@ test('kota eşikleri: normal, ekonomik, alternatif, koruma, bitti', () => {
   assert.equal(pick(5, 80, { agent: { ...developer, priority: 'high' } }), `run codex ${sol} low`)
   const off = { ...t.settings.all(), 'quota.switching': false }
   assert.equal(choose({ agent: developer, weight: 'medium', models: () => [], quotas: [quota('codex', 0), quota('claude', 90)], settings: off, usable: () => true }).action, 'wait')
+})
+
+test('asistanı seçilmemiş uzman işe ve kalan kotaya göre dağılır', () => {
+  const who = (kind: StepKind, codex: number, claude: number, antigravity: number, extra = {}) => choose({
+    agent: agents.list().find(a => a.builtinKey === 'backend')!, kind, weight: 'medium', models: id => models[id],
+    quotas: [quota('codex', codex), quota('claude', claude), quota('antigravity', antigravity)], settings: t.settings.all(), usable: () => true, ...extra
+  }).provider
+  assert.deepEqual((['chat', 'plan', 'code', 'design', 'doc'] as const).map(k => who(k, 80, 80, 80)), ['claude', 'claude', 'codex', 'antigravity', 'antigravity'])
+  assert.equal(who('review', 59, 28, 96, { authors: ['codex'] }), 'antigravity', 'kotası dolu duran asistan işe girer')
+  assert.equal(who('code', 59, 28, 96), 'codex', 'dosya aracı olan önde')
+  assert.equal(who('code', 40, 28, 96), 'antigravity')
+  assert.equal(who('code', 40, 28, 96, { weight: 'heavy' }), 'codex', 'ağır kod projeyi gezebilene gider')
+  assert.equal(who('code', 60, 85, 50, { current: 'codex' }), 'codex', 'yarım iş el değiştirmez')
+  assert.equal(who('code', 60, 85, 50), 'claude')
+  assert.equal(who('plan', 80, 80, 80, { peers: ['claude'] }), 'codex', 'aynı aşamadaki iki görüş farklı asistandan')
+  assert.equal(who('design', 80, 70, 100, { needsImages: true }), 'codex')
+  assert.equal(who('code', 0, 50, 100, { usable: (p: ProviderId) => p === 'claude' }), 'claude')
+  assert.equal(who('code', 80, 80, 80, { forced: 'antigravity' }), 'antigravity')
 })
 
 test('işin ağırlığı modeli ve eforu belirler', () => {

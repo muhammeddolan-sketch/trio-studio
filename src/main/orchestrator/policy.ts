@@ -1,5 +1,5 @@
 import { autoEffort, autoModel, effortSuffix, withEffort } from '../../shared/models.ts'
-import type { Agent, Effort, ModelInfo, ProviderId, QuotaState, Weight } from '../../shared/types/domain.ts'
+import type { Agent, Effort, ModelInfo, ProviderId, QuotaState, StepKind, Weight } from '../../shared/types/domain.ts'
 import { providerIds, providerNames, type Settings } from '../../shared/constants/settings.ts'
 
 export interface Choice {
@@ -14,6 +14,12 @@ export interface Choice {
 
 export interface PolicyInput {
   agent: Agent
+  /** Adımın işi; verilmezse uzmanın kendi işi. */
+  kind?: StepKind
+  /** Aynı uzmanın bu görevde kullandığı asistan: yarım iş gerekmedikçe el değiştirmez. */
+  current?: ProviderId | null
+  /** Aynı aşamadaki öbür adımların asistanları: iş ve görüşler dağılsın. */
+  peers?: readonly ProviderId[]
   weight: Weight
   models: (id: ProviderId) => ModelInfo[]
   /** Kullanıcının bu mesaj için seçtiği asistan, model ve efor. */
@@ -23,10 +29,21 @@ export interface PolicyInput {
   quotas: QuotaState[]
   settings: Settings
   usable: (id: ProviderId) => boolean
+  /** Denetlenen kodu yazan asistanlar; başkası varsa denetim ona gider. */
+  authors?: readonly ProviderId[]
   /** Bu görevde kotası dolan veya hata veren asistanlar. */
   exclude?: ReadonlySet<ProviderId>
   needsImages?: boolean
   now?: number
+}
+
+/** Kotalar yakınken işin gideceği asistan. Ölçüme değil tercihe dayanır; kota farkı açılınca iş öbürüne kayar. */
+const suits: Record<StepKind, ProviderId> = { chat: 'claude', plan: 'claude', research: 'claude', review: 'claude', code: 'codex', test: 'codex', design: 'antigravity', doc: 'antigravity' }
+/** Antigravity Trio'da projeyi kendisi gezemez, yalnız verilen dosyaları görür. */
+function handicap(id: ProviderId, kind: StepKind, weight: Weight, diff: boolean) {
+  if (id !== 'antigravity') return 0
+  if (kind === 'code' || kind === 'test') return weight === 'heavy' ? 60 : 35
+  return !diff && ['plan', 'research', 'review'].includes(kind) ? 10 : 0
 }
 
 /** Antigravity'de Gemini ile Claude/GPT ayrı kota kullanır; modelin kendi grubuna bakılır. */
@@ -42,7 +59,17 @@ export function remaining(quota: QuotaState | undefined, model: string | null, n
 
 export function choose(input: PolicyInput): Choice {
   const { agent, weight, settings, quotas, exclude = new Set<ProviderId>(), now = Date.now() } = input
-  const first = input.forced ?? agent.provider
+  const free = (id: ProviderId) => input.usable(id) && !(input.needsImages && id === 'antigravity') && !exclude.has(id) && remaining(quotas.find(q => q.provider === id), null, now).left !== 0
+  const kind = input.kind ?? agent.kind
+  const score = (id: ProviderId) => {
+    if (!input.usable(id) || (input.needsImages && id === 'antigravity')) return -1000
+    const { left } = remaining(quotas.find(q => q.provider === id), settings[`providers.${id}.${weight === 'heavy' ? 'model' : weight}`] || autoModel(id, weight, input.models(id)), now)
+    return left === 0 ? -500 : (left ?? 50) + (suits[kind] === id ? 15 : 0) + (input.current === id ? 20 : 0) - (input.peers ?? []).filter(p => p === id).length * 25 - handicap(id, kind, weight, !!input.authors?.length)
+  }
+  // Asistanı seçilmemiş uzman en uygun olana gider: işe yatkınlık ve kalan kota birlikte tartılır.
+  const order = agent.provider ? [agent.provider, agent.fallbackProvider, ...providerIds] : providerIds.map(id => ({ id, score: score(id) })).sort((a, b) => b.score - a.score).map(x => x.id)
+  const other = input.authors?.length ? order.find((id): id is ProviderId => !!id && !input.authors!.includes(id) && free(id)) : undefined
+  const first = input.forced ?? other ?? order[0]!
   const modelFor = (id: ProviderId) =>
     (id === first && input.model) || (id === agent.provider ? agent.model : id === agent.fallbackProvider ? agent.fallbackModel : null) || settings[`providers.${id}.${weight === 'heavy' ? 'model' : weight}`]
   const candidate = (id: ProviderId) => {
@@ -58,7 +85,7 @@ export function choose(input: PolicyInput): Choice {
     return { id, saving: saving && !own, ...(id === 'antigravity' && !own ? withEffort(model, effort, models) : { model, effort: own ?? effort }), ...quota }
   }
   const usable = (id: ProviderId) => input.usable(id) && !(input.needsImages && id === 'antigravity')
-  const others = settings['quota.switching'] ? [agent.provider, agent.fallbackProvider, ...providerIds].filter((id, i, all): id is ProviderId => !!id && id !== first && all.indexOf(id) === i) : []
+  const others = settings['quota.switching'] ? order.filter((id, i, all): id is ProviderId => !!id && id !== first && !(other && input.authors!.includes(id)) && all.indexOf(id) === i) : []
   const main = candidate(first)
   const result = (c: ReturnType<typeof candidate>, action: Choice['action'], reason: string | null): Choice => ({
     action, provider: c.id, model: c.model, effort: c.effort, left: c.left, reason, resetAt: c.resetAt

@@ -10,6 +10,7 @@ Claude Code, OpenAI Codex ve Google Antigravity'yi tek sohbette toplayan Windows
 
 - **Her istek için tek araç seçer.** Seçimi yerel kurallarla yapar, kota harcamaz. Kendin seçmek için `@Claude`, `@Codex` veya `@Antigravity`, ekip çalıştırmak için `@ekip` yaz.
 - **Model ve eforu işin ağırlığına göre seçer.** Sohbet ve belge hafif, kod ve inceleme orta; plan, güvenlik ve büyük işler ağır modelle yapılır. Göndermeden önce ikisini de değiştirebilirsin.
+- **Asistanı işe ve kalan kotaya göre seçer.** Kotası boş duran asistan da işe girer. Yazılan kodu, yazandan başka bir asistan denetler. Çalışırken yapılacaklar listesi canlı tiklenir.
 - **İşçiler hazır, ekip senin.** Ekibini uzmanlardan kendin kurarsın veya Trio projene göre önerir.
 - **Araçları proje klasörüne sokmaz.** Araçlar, `.env` ve benzeri gizli dosyaların bulunmadığı bir kopyada çalışır. Trio farkı alır, izin ayarlarına bakar ve değişikliği yazar. Bütün görevi, tek dosyayı veya dosyanın bir parçasını geri alabilirsin.
 - **Projende komut çalıştırmadan önce sorar.** Araç yalnızca komut isteyebilir. Yanıtından sonra görev, komutun sonucuyla devam eder. Test gibi denetimler, ancak önceden onayladıysan kendiliğinden çalışır. Güvendiğin projede bu soruyu kaldırabilir, istediğin projeyi salt okunur yapabilirsin.
@@ -34,7 +35,7 @@ Claude Code, OpenAI Codex ve Google Antigravity'yi tek sohbette toplayan Windows
 
 **Kurulum dosyasında kod imzası yok.** Bu yüzden Windows "Windows kişisel bilgisayarınızı korudu" diye uyarabilir. Sürdürmek için **Ek bilgi → Yine de çalıştır**'ı seç. Her sürümün sayfasında dosyanın SHA-256 değeri yazar. İstersen kurulum dosyasını aşağıdaki gibi kendin de derleyebilirsin.
 
-0.7.2'den başlayarak kurulu uygulama açılışta GitHub'da yeni sürüm arar, indirir ve sen kapatınca kurar. Bunu Ayarlar → Genel → Otomatik güncelle'den kapatabilirsin. Daha eski sürümden geçmek için yeni kurulum dosyasını eskisinin üstüne çalıştır. Sohbetler, ayarlar ve yedekler `%APPDATA%\Trio Studio` klasöründedir. Güncelleme de kaldırma da bu klasöre dokunmaz; verinin silinmesini istersen klasörü kendin sil.
+0.7.2'den başlayarak kurulu uygulama açılışta GitHub'da yeni sürüm arar ve indirir. 0.7.4'ten beri açıkken de birkaç saatte bir bakar. Üst çubuktaki **Güncelle** hemen kurar; basmazsan sen kapatınca kurulur. Bunu Ayarlar → Genel → Otomatik güncelle'den kapatabilirsin. Daha eski sürümden geçmek için yeni kurulum dosyasını eskisinin üstüne çalıştır. Sohbetler, ayarlar ve yedekler `%APPDATA%\Trio Studio` klasöründedir. Güncelleme de kaldırma da bu klasöre dokunmaz; verinin silinmesini istersen klasörü kendin sil.
 
 ## Kaynaktan çalıştır
 
@@ -64,7 +65,7 @@ Trio araçları kendi kurulum klasörlerinde, `PATH` içinde ve npm'in genel kla
 
 ## Durum
 
-Sürüm 0.7.3, kişisel bir proje. Otomatik testler gerçek uygulamayı kullanır, ama araç yanıtları benzetilmiştir. Daha küçük bir test grubu gerçek araçları benzetilmiş modelle çalıştırır. Skill'leri, MCP çağrılarını, limitin dolmasını ve projedeki kanca ve sunucuların kendiliğinden çalışmadığını sınar.
+Sürüm 0.7.4, kişisel bir proje. Otomatik testler gerçek uygulamayı kullanır, ama araç yanıtları benzetilmiştir. Daha küçük bir test grubu gerçek araçları benzetilmiş modelle çalıştırır. Skill'leri, MCP çağrılarını, limitin dolmasını ve projedeki kanca ve sunucuların kendiliğinden çalışmadığını sınar.
 
 Gerçek modellerle şunlar birer kez denendi: her araçla küçük bir değişiklik, üç aracın birlikte çalıştığı beş adımlı ekip görevi, Codex'in iki dakikadan kısa sürede sıfırdan yazdığı küçük bir uygulama, Claude'a ve Codex'e görsel sorma. Daha uzun görevler ve Gmail gibi bir hesap hizmetinin çağrılması denenmedi.
 

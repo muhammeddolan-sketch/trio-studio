@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it } from 'node:test'
 import { readText, writeFiles } from '../helpers.ts'
+import { groupSteps, readPlan } from '../../src/shared/plan.ts'
 import { fullTeam, studio } from '../studio.ts'
 
 const base = { 'src/login.js': 'eski', 'src/button.css': '.btn{}', '.env': 'ANAHTAR=1', 'package.json': '{}' }
@@ -95,6 +96,48 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
     assert.ok(s.calls().at(-1).args.includes('model_reasoning_effort="high"'))
     assert.equal(await used('@Antigravity merhaba'), 'low')
     assert.ok(s.calls().at(-1).args.includes('--effort'), 'adında efor olmayan modele ayrıca söylenir')
+  })
+
+  it('iş listesi komuttan sonraki tura taşınır, yanıtta işaret kalmaz', async () => {
+    const s = await studio(base)
+    const text = 'butonu düzelt [liste:Oku|Yaz|Dene] [yarim] [yaz:src/button.css=x] [istek:echo tamam]'
+    const { id } = s.send(text)
+    let task = await s.wait(id)
+    assert.deepEqual(readPlan(task.steps.map(x => x.text)).items.map(i => i.state), ['done', 'now', 'todo'])
+    await s.engine.decide(s.permissions.pending()[0]!.id, true)
+    task = await s.wait(id, 'succeeded', 'failed')
+    assert.match(s.calls().at(-1).prompt, /İş listen var[\s\S]*1\. Oku \(bitti\)\n2\. Yaz \(sürüyor\)\n3\. Dene \(bekliyor\)/)
+    assert.equal(groupSteps(task.steps).length, 1, 'devam turu yeni iş sayılmaz')
+    assert.deepEqual(readPlan(task.steps.map(x => x.text)).items.map(i => i.state), ['done', 'done', 'done'])
+    assert.doesNotMatch(s.reply(task).content, /trio-liste|TRIO-ADIM/)
+  })
+
+  it('kodu yazandan başka asistan denetler; bulduğu hata yazılmadan düzelir, denetim düşerse iş kaybolmaz', async () => {
+    const s = await studio(base)
+    s.settings.set('tasks.crossReview', true)
+    const run = async (text: string, extra = {}) => { const task = await s.wait(s.send(text, extra).id); assert.equal(task.status, 'succeeded', task.error ?? ''); return task.steps }
+    const shape = (steps: { kind: string }[]) => steps.map(x => x.kind).join()
+    for (const provider of ['claude', 'codex', 'antigravity'] as const) {
+      const text = `butonu düzelt [yaz:src/button.css=${provider}]`
+      const steps = await run(text, { provider })
+      assert.equal(shape(steps), 'code,review')
+      assert.equal(steps[0]!.provider, provider)
+      assert.notEqual(steps[1]!.provider, provider, 'yazan kendini denetlemez')
+      assert.equal(s.engine.preview(s.project.id, { text, provider, attachments: [], files: [], teamId: null, agentId: null, model: null, effort: null, skip: [] }).review, steps[1]!.provider, 'göndermeden önce doğru gösterilir')
+    }
+    assert.equal(shape(await run('butonu düzelt [duzelt] [yaz:src/button.css=hatali]')), 'code,review,code')
+    assert.equal(readText(s.root, 'src/button.css'), 'hatali düzeltildi')
+    assert.equal(shape(await run('butonu düzelt')), 'code', 'değişiklik yoksa denetim kota harcamaz')
+    assert.equal(shape(await run('src/login.js dosyasını incele')), 'review')
+    const state = path.join(s.dir, 'durum.json')
+    const old = fs.readFileSync(state, 'utf8')
+    fs.writeFileSync(state, JSON.stringify({ ...JSON.parse(old), fail: 'unknown', failIn: 'review' }))
+    assert.deepEqual((await run('butonu düzelt [yaz:src/button.css=kalir]')).map(x => x.status), ['succeeded', 'skipped'])
+    assert.equal(readText(s.root, 'src/button.css'), 'kalir')
+    fs.writeFileSync(state, old)
+    s.settings.set('providers.claude.enabled', false)
+    s.settings.set('providers.antigravity.enabled', false)
+    assert.deepEqual((await run('butonu düzelt [yaz:src/button.css=tek]')).map(x => x.provider), ['codex', 'codex'], 'başkası yoksa aynı asistan denetler')
   })
 
   it('kota biterse iz bırakmadan diğer asistana geçer', async () => {
@@ -375,6 +418,8 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
     const s = await studio(base, { claude: { h: 0 } })
     s.settings.set('quota.switching', false)
     fullTeam(s.agents)
+    s.agents.update(s.agents.list().find(a => a.builtinKey === 'manager')!.id, { provider: 'claude' })
+    s.agents.update(s.agents.list().find(a => a.builtinKey === 'design')!.id, { provider: 'antigravity' })
     const task = await s.wait(s.send('@ekip butonu düzelt [hata:antigravity:unknown]').id)
     assert.deepEqual([task.status, task.steps.slice(0, 2).map(x => x.status)], ['failed', ['waiting', 'failed']], task.note ?? '')
   })

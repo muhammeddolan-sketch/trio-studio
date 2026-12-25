@@ -147,10 +147,10 @@ test('yerel Git dışlamaları ve .gitignore önceliği', async () => {
 
 test('dosya sayısı sınırsızdır, işaretli derleme önbelleği gezilmez', async () => {
   const dir = tempDir()
-  writeFiles(dir, { 'kod.js': '', 'hedef/CACHEDIR.TAG': 'Signature: 8a477f597d28d172789f06886806bc55', 'hedef/debug/x.js': '', ...Object.fromEntries(Array.from({ length: 20_050 }, (_, i) => [`cok/${i % 50}/${i}.txt`, ''])) })
+  writeFiles(dir, { 'kod.js': '', 'hedef/CACHEDIR.TAG': 'Signature: 8a477f597d28d172789f06886806bc55', 'hedef/debug/x.js': '', 'tmp/davet/Local State': '{}', 'tmp/davet/Default/000003.log': '', ...Object.fromEntries(Array.from({ length: 20_050 }, (_, i) => [`cok/${i % 50}/${i}.txt`, ''])) })
   const { entries } = await walk(dir)
   assert.equal(entries.length, 20_051)
-  assert.ok(!entries.some(e => e.path.startsWith('hedef/')))
+  assert.ok(!entries.some(e => /^(hedef|tmp)\//.test(e.path)), 'tarayıcı profili de gezilmez')
 })
 
 test('iç içe .gitignore ve istisna kuralı', async () => {

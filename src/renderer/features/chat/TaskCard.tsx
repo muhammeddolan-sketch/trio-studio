@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { groupSteps, readPlan, stripPlan } from '../../../shared/plan.ts'
 import { effortNames } from '../../../shared/models.ts'
 import { providerNames } from '../../../shared/constants/settings.ts'
 import type { Approval, CheckpointFile, Checkpoint, Task, TaskEvent, TaskStep } from '../../../shared/types/domain.ts'
@@ -39,28 +40,54 @@ export function TaskCard({ task, live }: { task: Task; live: boolean }) {
   useEffect(() => { if (open && !events) void loadEvents(task.id) }, [open, events, task.id])
   const elapsed = task.startedAt ? (task.finishedAt ?? now) - task.startedAt : 0
   const current = task.steps.filter(s => s.status === 'running')
-  const expanded = open || (live && task.steps.length > 1)
+  const work = useMemo(() => jobs(task.steps, texts), [task.steps, texts])
+  const items = work.flatMap(w => (w.items.length ? w.items.map(i => i.state) : work.length > 1 ? [w.state] : []))
   const latest = live ? events?.findLast(e => describe(e)) : undefined
   const summary = latest && describe(latest)
 
   return <div className="task" data-status={task.status}>
     <div className="task-head">
-      <button type="button" className="task-toggle" aria-expanded={expanded} onClick={() => setOpen(!open)}>
+      <button type="button" className="task-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
         {running ? <span className="spinner" /> : <Icon name={task.status === 'succeeded' ? 'check' : task.status === 'failed' ? 'alert' : task.status === 'cancelled' ? 'close' : 'clock'} size={13} />}
-        <span>{statusNames[task.status]}{task.steps.length > 1 && ` · ${task.steps.filter(s => s.status === 'succeeded').length}/${task.steps.length} adım`}{elapsed > 0 && ` · ${duration(elapsed)}`}</span>
+        <span>{statusNames[task.status]}{items.length > 1 && ` · ${items.filter(s => s === 'done').length}/${items.length} iş`}{elapsed > 0 && ` · ${duration(elapsed)}`}</span>
         <Icon name="right" size={11} />
       </button>
       {live && summary && !open && <span className="task-now" key={latest!.id}><Icon name={summary.icon} size={12} />{summary.label}{summary.detail && <em>{summary.detail}</em>}</span>}
       {running && <Button small look="ghost" icon="stop" onClick={() => attempt(() => call('tasks.cancel', { id: task.id }))}>Durdur</Button>}
     </div>
     {task.note && task.note !== 'Onayını bekliyor' && <p className="task-note">{task.note}</p>}
-    {expanded && <ol className="steps">{task.steps.map(s => <Step key={s.id} step={s} text={texts[s.id] ?? s.text} events={open ? events : undefined} now={now} team={task.steps.length > 1} live={live} />)}</ol>}
+    {(live || open) && items.length > 0 && <Jobs work={work} running={running} />}
+    {open && <ol className="steps">{task.steps.map(s => <Step key={s.id} step={s} text={said(s, texts)} events={events} now={now} />)}</ol>}
     {open && events && <Events events={events.filter(e => !e.stepId)} />}
-    {live && task.steps.length === 1 && current.map(s => <Markdown key={s.id} text={texts[s.id] ?? s.text} />)}
+    {live && !open && current.map(s => { const spoken = stripPlan(said(s, texts)); return spoken && <Markdown key={s.id} text={items.length ? spoken.split(/\n{2,}/).at(-1)! : spoken} /> })}
   </div>
 }
 
-function Step({ step, text, events, now, team, live }: { step: TaskStep; text: string; events?: TaskEvent[]; now: number; team: boolean; live: boolean }) {
+/** Canlı metin seyreltilerek gelir ve son parçası eksik kalabilir; biten adımda kayıtlı metin geçer. */
+const said = (s: TaskStep, texts: Record<string, string>) => (s.status === 'running' && texts[s.id]) || s.text
+
+type JobState = 'done' | 'now' | 'todo' | 'bad'
+const stateNames: Record<JobState, string> = { done: 'bitti', now: 'yapılıyor', todo: 'bekliyor', bad: 'tamamlanmadı' }
+
+/** Adımları kullanıcının okuyacağı işlere çevirir; maddeler asistanın kendi listesidir, listesi yoksa uydurulmaz. */
+function jobs(steps: TaskStep[], texts: Record<string, string>) {
+  return groupSteps(steps).map(({ kind, steps: own }, i, all) => {
+    const last = own.at(-1)!
+    const state: JobState = last.status === 'succeeded' ? 'done' : last.status === 'running' ? 'now' : last.status === 'waiting' ? 'todo' : 'bad'
+    const fixing = kind === 'code' && all.slice(0, i).some(g => g.kind === 'review')
+    return { id: last.id, label: fixing ? 'Düzeltme' : kindNames[kind], agent: last.agentName, provider: last.provider, state, items: readPlan(own.map(s => said(s, texts))).items }
+  })
+}
+
+function Jobs({ work, running }: { work: ReturnType<typeof jobs>; running: boolean }) {
+  const mark = (state: JobState) => <><span className="job-mark" aria-hidden="true">{state === 'now' && running ? <span className="spinner" /> : state === 'done' ? <Icon name="check" size={13} /> : state === 'bad' ? <Icon name="alert" size={13} /> : <span className="job-empty" />}</span><span className="sr">{stateNames[state]}: </span></>
+  return <ul className="jobs" aria-label="Yapılacaklar">{work.map(w => <li key={w.id}>
+    {work.length > 1 && <div className="job" data-state={w.state}>{mark(w.state)}<b>{w.label}</b><small>{w.provider && <ProviderMark id={w.provider} />}{w.agent}</small></div>}
+    {w.items.length > 0 && <ul className={work.length > 1 ? 'nested' : undefined}>{w.items.map((item, i) => <li key={i} className="job" data-state={item.state}>{mark(item.state)}<span>{item.text}</span></li>)}</ul>}
+  </li>)}</ul>
+}
+
+function Step({ step, text, events, now }: { step: TaskStep; text: string; events?: TaskEvent[]; now: number }) {
   const [shown, setShown] = useState(false)
   const icon = { waiting: 'clock', running: 'play', succeeded: 'check', failed: 'alert', cancelled: 'close', skipped: 'minus' }[step.status] as IconName
   const tokens = step.usage && step.usage.input + step.usage.output
@@ -71,11 +98,11 @@ function Step({ step, text, events, now, team, live }: { step: TaskStep; text: s
       {step.provider && <small><ProviderMark id={step.provider} />{providerNames[step.provider]}{step.model && ` ${step.model}`}{step.effort && ` · ${effortNames[step.effort].toLocaleLowerCase('tr')} efor`}</small>}
       {step.startedAt && <small>{duration((step.finishedAt ?? now) - step.startedAt)}</small>}
       {!!tokens && <small title={`Girdi ${step.usage!.input}, önbellek ${step.usage!.cached}, çıktı ${step.usage!.output}`}>{tokens.toLocaleString('tr-TR')} token</small>}
-      {team && text && step.status !== 'running' && <button type="button" className="link" onClick={() => setShown(!shown)}>{shown ? 'Gizle' : 'Yanıtı göster'}</button>}
+      {text && step.status !== 'running' && <button type="button" className="link" onClick={() => setShown(!shown)}>{shown ? 'Gizle' : 'Yanıtı göster'}</button>}
     </div>
     {step.error && <p className="error-text">{step.error}</p>}
     {events && <Events events={events.filter(e => e.stepId === step.id)} />}
-    {team && text && (shown || (live && step.status === 'running')) && <div className="step-text"><Markdown text={text} /></div>}
+    {text && (shown || step.status === 'running') && <div className="step-text"><Markdown text={stripPlan(text)} /></div>}
   </li>
 }
 

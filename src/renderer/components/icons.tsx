@@ -32,7 +32,7 @@ export function Brand({ size = 18 }: { size?: number }) {
     <path d="M7 1h4L5 19H1Z" fill="var(--peach)" /><path d="M15 1h4l-6 18H9Z" fill="var(--lime)" /><path d="M23 1h4l-6 18h-4Z" fill="var(--sky)" />
   </svg>
 }
-export const ProviderMark = ({ id }: { id: ProviderId }) => <span className={`mark ${id}`} aria-hidden="true" />
+export const ProviderMark = ({ id }: { id: ProviderId | null }) => id ? <span className={`mark ${id}`} aria-hidden="true" /> : <Brand size={11} />
 
 const types: Record<string, [label: string, color: string]> = {
   js: ['JS', 'amber'], mjs: ['JS', 'amber'], cjs: ['JS', 'amber'], jsx: ['JX', 'sky'], ts: ['TS', 'sky'], tsx: ['TX', 'sky'], json: ['{}', 'amber'], html: ['<>', 'peach'], css: ['#', 'violet'], scss: ['#', 'rose'],

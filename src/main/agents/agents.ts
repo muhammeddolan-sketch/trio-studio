@@ -22,12 +22,12 @@ export class Agents {
   }
 
   #row = (a: AgentInput) => ({
-    name: a.name.trim(), icon: a.icon, color: a.color, description: a.description, provider: a.provider, model: a.model,
+    name: a.name.trim(), icon: a.icon, color: a.color, description: a.description, provider: a.provider ?? '', model: a.model,
     fallback_provider: a.fallbackProvider, fallback_model: a.fallbackModel, kind: a.kind, instructions: a.instructions,
     can_write: Number(a.canWrite), priority: a.priority, enabled: Number(a.enabled), project_ids: a.projectIds ? JSON.stringify(a.projectIds) : null
   })
   #map = (r: any): Agent => ({
-    id: r.id, slug: r.slug, name: r.name, icon: r.icon, color: r.color, description: r.description, provider: r.provider, model: r.model,
+    id: r.id, slug: r.slug, name: r.name, icon: r.icon, color: r.color, description: r.description, provider: r.provider || null, model: r.model,
     fallbackProvider: r.fallback_provider, fallbackModel: r.fallback_model, kind: r.kind, instructions: r.instructions, canWrite: !!r.can_write,
     priority: r.priority, enabled: !!r.enabled, projectIds: parse<string[] | null>(r.project_ids, null), builtinKey: r.builtin_key, sort: r.sort
   })
@@ -35,7 +35,7 @@ export class Agents {
   #seed() {
     this.#db.tx(() => {
       defaultAgents.forEach(({ key, slug, ...seed }, sort) => {
-        const row = this.#row({ ...seed, model: null, fallbackModel: null, priority: 'normal', enabled: true, projectIds: null })
+        const row = this.#row({ ...seed, provider: null, fallbackProvider: null, model: null, fallbackModel: null, priority: 'normal', enabled: true, projectIds: null })
         const existing = this.#db.get<{ id: string }>('SELECT id FROM agents WHERE builtin_key=?', key)
         if (existing) this.#db.update('agents', existing.id, { ...row, sort })
         else this.#db.insert('agents', { id: newId(), slug: this.#uniqueSlug(slug), ...row, builtin_key: key, sort })

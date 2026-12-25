@@ -40,6 +40,12 @@
 - [x] Gerçek modelle iki dakikadan uzun görev (0.7.2): Codex 135 sn, komut onayından sonra kendisi devam etti
 - [ ] Hesabın limitinin gerçekten dolması
 
+## 0.7.4
+- [x] Açıkken de güncelleme denetimi ve üst çubukta Güncelle düğmesi
+- [x] Çalışırken yapılacaklar listesi
+- [x] Uzmanın asistanını işe ve kalan kotaya göre seçme
+- [x] Kodu yazandan başka asistanın denetlemesi
+
 ## 0.7.3
 - [x] Ağırlığa göre model ve efor (`shared/models.ts`, `orchestrator/policy.ts`), hazır ekipler yerine öneri (`agents/suggest.ts`)
 - [x] "Ne eklendi?", dosya sınırının kalkması, "yapmaya başla" onayı

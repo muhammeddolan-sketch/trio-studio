@@ -79,7 +79,8 @@ export interface Agent {
   icon: string
   color: string
   description: string
-  provider: ProviderId
+  /** Boşsa her adımda işe ve kalan kotaya göre seçilir. */
+  provider: ProviderId | null
   model: string | null
   fallbackProvider: ProviderId | null
   fallbackModel: string | null
@@ -199,6 +200,8 @@ export interface RoutePreview {
   command: string | null
   skill: string | null
   steps: { agentId: string; agentName: string; kind: StepKind; stage: number; provider: ProviderId; model: string | null; effort: Effort; left: number | null; note: string | null; blocked: boolean }[]
+  /** Kod yazılınca kendiliğinden eklenecek denetimi yapacak asistan. */
+  review: ProviderId | null
 }
 
 export type TaskEventType =
@@ -404,6 +407,8 @@ export interface ProcessInfo {
 }
 
 export type AppEvent =
+  /** Yeni sürüm indi, kurulmaya hazır. */
+  | { type: 'update'; version: string }
   | { type: 'projects' }
   | { type: 'conversations'; projectId: string }
   | { type: 'message'; message: Message }
