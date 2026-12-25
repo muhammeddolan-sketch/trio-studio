@@ -205,6 +205,9 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
     assert.match(worker.prompt, /Ana asistanın iş bölümü\nAPI dosyasındaki değişikliği uygula/)
     assert.equal(readText(s.root, 'src/login.js'), 'yeni')
     assert.equal(s.reply(task).content, 'Ana asistan sonucu.')
+    const command = '```powershell\nnpm run dev\n```'
+    const told = await s.wait(s.send(`API dosyasını düzelt [metin:${command}]`).id)
+    assert.equal(s.reply(told).content, `Ana asistan sonucu.\n\n${command}`, 'kullanıcının çalıştıracağı komut özette kaybolmaz')
 
     const manual = await s.wait(s.send('API dosyasını düzelt', { effort: 'low' }).id)
     assert.equal(manual.steps.find(step => step.kind === 'code')?.effort, 'low')
@@ -284,7 +287,8 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
 
   it('iş listesi komuttan sonraki tura taşınır, yanıtta işaret kalmaz', async () => {
     const s = await studio(base)
-    const text = 'butonu düzelt [liste:Oku|Yaz|Dene] [yarim] [yaz:src/button.css=x] [istek:echo tamam]'
+    // [kal]: ikinci tur dosya değiştirirse komut yeniden istenir ve görev bir kez daha onay bekler.
+    const text = 'butonu düzelt [liste:Oku|Yaz|Dene] [yarim] [kal] [yaz:src/button.css=x] [istek:echo tamam]'
     const { id } = s.send(text)
     let task = await s.wait(id)
     assert.deepEqual(readPlan(task.steps.map(x => x.text)).items.map(i => i.state), ['done', 'now', 'todo'])
@@ -500,6 +504,21 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
     assert.equal(s.permissions.pending().length, 0)
     assert.equal(s.processes.list(s.project.id).length, 1)
     assert.match(readText(s.root, 'sonuc.txt'), /tamam/)
+  })
+
+  it('dosya değişince önceden geçen komut yeniden çalışır: test eski çıktıyı sınamaz', async () => {
+    const s = await studio({
+      ...base,
+      'a.mjs': "import fs from 'node:fs'\nfs.copyFileSync('src/login.js', 'cikti.txt')\n",
+      'b.mjs': "import fs from 'node:fs'\nprocess.exit(fs.readFileSync('cikti.txt', 'utf8').includes('düzeltildi') ? 0 : 1)\n"
+    })
+    s.projects.update(s.project.id, { settings: { autonomy: 'full' } })
+    // İlk turda a geçer, b düşer. Düzeltme turunda a atlanırsa b eski çıktıyı görür ve hiç geçemez.
+    const { id } = s.send('API dosyasını düzelt [yaz:src/login.js=yeni] [istek:node a.mjs] [istek:node b.mjs]', { provider: 'codex' })
+    const done = await s.wait(id, 'succeeded', 'failed')
+    assert.equal(done.status, 'succeeded', done.error ?? '')
+    const ran = s.processes.list(s.project.id).toReversed()
+    assert.deepEqual(ran.map(p => [p.command, p.exitCode]), [['node a.mjs', 0], ['node b.mjs', 1], ['node a.mjs', 0], ['node b.mjs', 0]], 'son turda dosya değişmediği için komut yinelenmez')
   })
 
   it('plan komut onayını bekler ve aynı görevde devam eder', async () => {

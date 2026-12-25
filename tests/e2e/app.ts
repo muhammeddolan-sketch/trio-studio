@@ -33,7 +33,7 @@ export async function openApp(files: Record<string, string> = {}, { live, env: e
   const errors: string[] = []
   const launch = async () => {
     const env = Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && k !== 'ELECTRON_RUN_AS_NODE')) as Record<string, string>
-    const app = await _electron.launch({ ...(exe && { executablePath: exe }), args: [...(exe ? [] : [root]), ...(hosts ? [`--host-resolver-rules=${hosts}`] : [])], cwd: root, env: { ...env, ...extra, TRIO_USER_DATA: path.join(dir, 'veri'), ...(live ? {} : { TRIO_TEST_CLI: JSON.stringify({ file: 'node', prefix: [path.join(root, 'tests/fakes/cli.mjs'), state] }) }) } })
+    const app = await _electron.launch({ ...(exe && { executablePath: exe }), args: [...(exe ? [] : [root]), '--disable-backgrounding-occluded-windows', ...(hosts ? [`--host-resolver-rules=${hosts}`] : [])], cwd: root, env: { ...env, ...extra, TRIO_USER_DATA: path.join(dir, 'veri'), ...(live ? {} : { TRIO_TEST_CLI: JSON.stringify({ file: 'node', prefix: [path.join(root, 'tests/fakes/cli.mjs'), state] }) }) } })
     // Görev sürerken kapanış onay sorar; yanıtsız kalırsa test asılı kalır. Yanıt: Durdur ve kapat.
     await app.evaluate(({ dialog }, folder) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
@@ -44,6 +44,8 @@ export async function openApp(files: Record<string, string> = {}, { live, env: e
     let page = app.windows().find(isMain)
     while (!page) { const next = await app.waitForEvent('window', { timeout: 15_000 }); await next.waitForURL(/^(app|file):/).catch(() => {}); page = [next, ...app.windows()].find(isMain) }
     page.setDefaultTimeout(10_000)
+    // Testler yan yana pencerelerde koşar. Masaüstündeki gerçek fare sürüklemeyi kesmesin; testin kendi fare olayları doğrudan sayfaya gider.
+    await app.evaluate(({ BrowserWindow }) => { for (const win of BrowserWindow.getAllWindows()) win.setIgnoreMouseEvents(true) })
     // Kendi testi dışında kapalı: her yazma görevine bir çağrı daha eklerdi.
     if (!live) await page.evaluate(async () => { while (!('trio' in window)) await new Promise(r => setTimeout(r, 20)); await (window as any).trio.call('settings.set', { key: 'tasks.crossReview', value: false }) })
     page.on('pageerror', e => errors.push(e.message))

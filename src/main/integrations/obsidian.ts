@@ -169,10 +169,10 @@ export class Obsidian {
     return this.#map(row)
   }
 
-  /** Görev sonucu, otomatik yazma açıkken de kullanıcı onayını bekler. */
+  /** Görev sonucu, otomatik yazma açıkken de kullanıcı onayını bekler; yalnız tam izinli projede sorulmaz. */
   queueTaskResult(project: Project, text: string) {
     const summary = clip(plainNote(text, Infinity), statusLimit)
-    return this.queue(project, 'status', summary, true)
+    return this.queue(project, 'status', summary, project.settings.autonomy !== 'full')
   }
 
   /** Aynı metin aynı projede ikinci kez kaydedilmez. */

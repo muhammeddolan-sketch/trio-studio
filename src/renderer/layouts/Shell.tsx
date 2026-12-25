@@ -109,7 +109,7 @@ export function Shell() {
   if (!ready) return <div className="shell"><Titlebar mode={mode} /><Loading label="Açılıyor" /></div>
   const split = (key: 'left' | 'right' | 'bottom', value: number, label: string) => <Splitter key={key} name={key} value={value} label={label} onDrag={v => setDrag({ [key]: v })}
     onEnd={v => {
-      if (v !== undefined) void saveSetting('appearance.layout', { ...saved, [key]: v })
+      if (v !== undefined) void saveSetting('appearance.layout', { ...app.get().settings['appearance.layout'], [key]: v })
       setDrag({})
     }} />
   const visible = (name: Page) => mode === 'narrow' && projectId ? page === name : true
@@ -156,22 +156,41 @@ function Views() {
 }
 
 function Splitter({ name, value, label, onDrag, onEnd }: { name: 'left' | 'right' | 'bottom'; value: number; label: string; onDrag: (value: number) => void; onEnd: (value?: number) => void }) {
-  const start = useRef<{ id: number; at: number; value: number; now: number } | null>(null)
+  const dragging = useRef<AbortController | null>(null)
+  // Panel sürüklenirken kapanırsa (kısayol, daralan pencere) sürükleme kaydedilmeden biter.
+  useEffect(() => () => {
+    if (!dragging.current || dragging.current.signal.aborted) return
+    dragging.current.abort()
+    onEnd()
+  }, [])
   const sign = name === 'left' ? 1 : -1
-  const at = (e: PointerEvent) => (name === 'bottom' ? e.clientY : e.clientX)
-  const move = (e: PointerEvent) => {
-    const s = start.current
-    if (!s || s.id !== e.pointerId) return
-    s.now = s.value + (at(e) - s.at) * sign
-    onDrag(s.now)
-  }
-  const finish = (e: PointerEvent) => {
-    const s = start.current
-    if (!s || s.id !== e.pointerId) return
-    start.current = null
-    // Son hareket olayı gelmese de bırakma konumu geçerlidir. Yakalama kesilirse son hareketi kullan.
-    const end = e.type === 'pointerup' ? s.value + (at(e) - s.at) * sign : s.now
-    onEnd(end === s.value ? undefined : clamp(end, 0, 2000))
+  const at =(e: { clientX: number; clientY: number }) => (name === 'bottom' ? e.clientY : e.clientX)
+  /** Pencereden dinlenir: yakalama bir an kesilse de (başka pencere öne gelince olur) sürükleme bırakılana dek sürer. */
+  const down = (e: PointerEvent<HTMLDivElement>) => {
+    if (!e.isPrimary) return
+    dragging.current?.abort()
+    const drag = dragging.current = new AbortController()
+    const { signal } = drag
+    const { pointerId, currentTarget: handle } = e
+    const from = at(e)
+    let now = value
+    const sizeAt = (e: globalThis.PointerEvent) => value + (at(e) - from) * sign
+    const end = (size: number) => {
+      drag.abort()
+      onEnd(size === value ? undefined : clamp(size, 0, 2000))
+    }
+    addEventListener('pointermove', e => {
+      if (e.pointerId !== pointerId) return
+      // Yakalama yokken pencere dışında bırakıldıysa haberi gelmez; düğmesiz ilk hareket bitirir.
+      // Durum doğrudan sorulur: başlamadan kesilen yakalama için lostpointercapture olayı gelmez.
+      if (!e.buttons && !handle.hasPointerCapture(pointerId)) return end(now)
+      now = sizeAt(e)
+      onDrag(now)
+    }, { signal })
+    // Son hareket olayı gelmese de bırakma konumu geçerlidir.
+    addEventListener('pointerup', e => { if (e.pointerId === pointerId) end(sizeAt(e)) }, { signal })
+    addEventListener('pointercancel', e => { if (e.pointerId === pointerId) end(now) }, { signal })
+    handle.setPointerCapture(pointerId)
   }
   const keys = (e: KeyboardEvent) => {
     const step = { ArrowRight: 16, ArrowDown: 16, ArrowLeft: -16, ArrowUp: -16 }[e.key]
@@ -180,11 +199,5 @@ function Splitter({ name, value, label, onDrag, onEnd }: { name: 'left' | 'right
     onEnd(value + step * sign)
   }
   return <div className={`splitter ${name}`} role="separator" tabIndex={0} aria-label={label} aria-orientation={name === 'bottom' ? 'horizontal' : 'vertical'} aria-valuenow={Math.round(value)}
-    onKeyDown={keys} onDoubleClick={() => onEnd(defaultLayout[name])}
-    onPointerDown={e => {
-      if (start.current) return
-      e.currentTarget.setPointerCapture(e.pointerId)
-      start.current = { id: e.pointerId, at: at(e), value, now: value }
-    }}
-    onPointerMove={move} onPointerUp={finish} onLostPointerCapture={finish} />
+    onKeyDown={keys} onDoubleClick={() => onEnd(defaultLayout[name])} onPointerDown={down} />
 }

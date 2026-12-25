@@ -40,6 +40,17 @@
 - [x] Gerçek modelle iki dakikadan uzun görev (0.7.2): Codex 135 sn, komut onayından sonra kendisi devam etti
 - [ ] Hesabın limitinin gerçekten dolması
 
+## 0.8.1
+- [x] Tam izinde Obsidian'a karar ve görev sonucu sorulmadan yazılır (`permissions.ts`, `obsidian.ts`; geçici kasada)
+- [x] Fare yakalaması başlamadan kesilirse panel bırakılan fareyi izlemez (`Shell.tsx`); arayüz testleri gerçek fareden ve üst üste binen pencerelerden etkilenmez (`tests/e2e/app.ts`)
+- [ ] Kurulum dosyası
+- [ ] GitHub sürümü
+- [x] Tam izin Ayarlar → Yetkiler'den ve onay kartından verilir; verilince bekleyen sorular da sonuçlanır (`engine.releaseWaiting`; benzetilmiş araçlarla)
+- [x] Yanıttaki kabuk bloklarında "Terminalde çalıştır" (`integrations/terminal.ts`, `shared/shell.ts`; benzetilmiş yanıt, gerçek terminal)
+- [x] Panel sürüklemesi fare yakalaması kesilince yarıda kalmaz; geç gelen eski ayar yeni seçimi ezmez (`Shell.tsx`, `stores/app.ts`)
+- [x] Sürüklenirken kapanan panel fareyi izlemeyi bırakır, boyutu kaydedilmez (`Shell.tsx`)
+- [x] Dosya değişince önceden geçen derleme ve test komutu aynı görevde yeniden çalışır; önceden sessizce atlanıyor, sonraki test eski derlemeyi sınıyordu
+
 ## 0.8.0
 - [x] Ana asistanın iş dağıtımı, planı aynı görevde uygulama, seçenek kartı, `/goal` (benzetilmiş araçlarla)
 - [x] "Çöz" fiilinin ve "sorun" sözcüğünün yönlendirmesi

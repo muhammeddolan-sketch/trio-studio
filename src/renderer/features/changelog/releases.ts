@@ -1,5 +1,13 @@
 /** Yeni sürüm en üste eklenir; ilk kayıt package.json sürümüyle aynı olmalı (tests/unit/changelog.test.ts). */
 export const releases: { version: string; date: string; items: string[] }[] = [
+  { version: '0.8.1', date: '25 Aralık 2026', items: [
+    'Komut ve MCP onay kartında "Tam izin ver" düğmesi. Aynı seçim Ayarlar → Yetkiler\'de de var.',
+    'Tam izin verince o projede bekleyen komut, dosya ve seçenek soruları kendiliğinden sonuçlanır.',
+    'Tam izinli projede kararlar ve görev sonuçları Obsidian\'a sormadan yazılır. Önceden bekleyen notlar Hafıza panelinde kalır.',
+    'Yanıttaki kabuk komutlarında "Terminalde çalıştır" düğmesi: komut proje klasöründe, uygulamanın terminalinde çalışır.',
+    'Düzeltildi: dosya değiştikten sonra derleme ve test komutları aynı görevde yeniden çalışmıyordu.',
+    'Düzeltildi: panel sürüklenirken yarıda kalabiliyor, eski boyutuna dönebiliyor veya bırakılınca fareyi izlemeyi sürdürebiliyordu.'
+  ] },
   { version: '0.8.0', date: '25 Aralık 2026', items: [
     'Ana asistan işi uzmanlara dağıtır, her birine uygun model ve eforu seçer. Varsayılanı Opus 5.6 ve orta efordur, modeli Ayarlar\'dan değişir.',
     'Planı aynı görevde uygulama ve seçenek kartıyla devam etme.',

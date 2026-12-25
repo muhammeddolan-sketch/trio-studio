@@ -5,7 +5,7 @@ import { openMenu } from '../../components/popover.tsx'
 import { attempt, Button, confirm, Dialog, Empty, IconButton, Input, SearchInput, Select, Switch, Tabs, Textarea } from '../../components/ui.tsx'
 import { call, onEvent, type Output } from '../../lib/api.ts'
 import { ago, statusNames } from '../../lib/format.ts'
-import { app, archiveProject, createProject, currentProject, emptyDraft, openProject, pickProject, relinkProject, show } from '../../stores/app.ts'
+import { app, archiveProject, createProject, currentProject, emptyDraft, openProject, pickProject, relinkProject, setAutonomy, show } from '../../stores/app.ts'
 import { prompt } from '../../components/ui.tsx'
 
 const welcomeSteps = [
@@ -98,6 +98,16 @@ export function ProjectsDialog() {
   </Dialog>
 }
 
+/** Projenin izin düzeyi; Proje ayarları ve Ayarlar → Yetkiler aynı seçimi gösterir. */
+export function AutonomySelect({ project }: { project: Project }) {
+  return <Select label="Çalışma biçimi" value={project.settings.autonomy} onChange={v => void setAutonomy(project.id, v)} options={[
+    { value: 'readonly', label: 'Asistan salt okunur', hint: 'Yeni görevler yalnızca inceler. Asistan komutları ve MCP bağlantıları kapalıdır.' },
+    { value: 'custom', label: 'Özel', hint: 'Asistan değişiklikleri onay ister. Seçtiğin işlem türleri engellenir.' },
+    { value: 'limited', label: 'Kısıtlı izin', hint: 'Yüksek riskli komutlar, dosya silme, push ve MCP işlemleri onay ister.' },
+    { value: 'full', label: 'Tam izin', hint: 'Komutlar, silme, push, MCP işlemleri ve Obsidian kaydı sormadan çalışır. Genel yasaklar geçerlidir.' },
+    { value: 'inherit', label: 'Genel ayarı kullan' }, { value: 'controlled', label: 'Kontrollü otonom', hint: 'Kodu yazar, geri dönüş noktası alır' }, { value: 'ask', label: 'Her değişiklikte sor' }]} />
+}
+
 export function ProjectDialog() {
   const project = app.use(currentProject)
   const [name, setName] = useState(project?.name ?? '')
@@ -114,12 +124,7 @@ export function ProjectDialog() {
   return <Dialog title="Proje ayarları" onClose={() => { saveName(); saveExcludes(); show(null) }}>
     <label className="stack"><span>Ad</span><Input value={name} onChange={e => setName(e.target.value)} onBlur={saveName} /></label>
     <div className="stack"><span>Klasör</span><div className="inline"><code className="grow path">{project.path}</code><Button small icon="link" onClick={() => { show(null); void relinkProject(project.id) }}>Yeniden bağla</Button></div></div>
-    <div className="stack"><span>Çalışma biçimi</span><Select label="Çalışma biçimi" value={autonomy} onChange={v => save({ autonomy: v })} options={[
-      { value: 'readonly', label: 'Asistan salt okunur', hint: 'Yeni görevler yalnızca inceler. Asistan komutları ve MCP bağlantıları kapalıdır.' },
-      { value: 'custom', label: 'Özel', hint: 'Asistan değişiklikleri onay ister. Seçtiğin işlem türleri engellenir.' },
-      { value: 'limited', label: 'Kısıtlı izin', hint: 'Yüksek riskli komutlar, dosya silme, push ve MCP işlemleri onay ister.' },
-      { value: 'full', label: 'Tam izin', hint: 'Komutlar ve MCP işlemleri onaysız çalışabilir. Genel yasaklar geçerlidir.' },
-      { value: 'inherit', label: 'Genel ayarı kullan' }, { value: 'controlled', label: 'Kontrollü otonom', hint: 'Kodu yazar, geri dönüş noktası alır' }, { value: 'ask', label: 'Her değişiklikte sor' }]} /></div>
+    <div className="stack"><span>Çalışma biçimi</span><AutonomySelect project={project} /></div>
     {autonomy === 'custom' && <div className="stack"><span>Asistanın engellenen istekleri</span>
       {([['file.create', 'Dosya oluşturma'], ['file.modify', 'Dosya düzenleme'], ['file.delete', 'Dosya silme'], ['command.run', 'Genel komutlar'], ['package.install', 'Paket kurma'], ['package.remove', 'Paket kaldırma'], ['git.push', 'Git push']] as const).map(([action, name]) => {
         const denied = project.settings.denied ?? []

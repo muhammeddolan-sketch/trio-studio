@@ -13,7 +13,7 @@ export const defaultLayout: Layout = { left: 264, right: 288, bottom: 240, leftO
 
 const def = <T>(value: T, schema: Schema<T>) => ({ value, schema })
 const text = () => s.nullable(s.string(400))
-/** Komut, paket ve push için "hep izin ver" yok: model çıktısı onaysız komuta dönüşemez. */
+/** Komut, paket ve push için genel "hep izin ver" yok: tam izin yalnız proje bazında ve uyarısı onaylanarak verilir. */
 const askOrDeny = () => s.oneOf('ask', 'deny') as Schema<Verdict>
 const verdict = () => s.oneOf('allow', 'ask', 'deny') as Schema<Verdict>
 

@@ -256,11 +256,12 @@ else {
         type: 'question', title: 'Git işlemi', message: operation, detail: `${folder}\n${branch}`,
         buttons: ['Vazgeç', 'Uygula'], defaultId: 0, cancelId: 0
       }) === 1,
-      confirmTrust: folder => dialog.showMessageBoxSync({
+      // Ana pencereye bağlı açılır: bağsız kutu pencerenin arkasında kalıp izni verilemez gösterebilir.
+      confirmTrust: async folder => (await dialog.showMessageBox(window!, {
         type: 'warning', message: 'Bu projeye tam izin verilsin mi?',
-        detail: `${folder}\nKomutlar, silme, push ve MCP işlemleri yeniden onay alınmadan çalışabilir. Komutlar Windows hesabınızla çalışır ve proje dışındaki dosyaları etkileyebilir. Genel izin yasakları geçerlidir.`,
+        detail: `${folder}\nKomutlar, silme, push, MCP işlemleri ve Obsidian kaydı yeniden onay alınmadan çalışabilir. Şu anda onay bekleyen işlemler de hemen çalışır. Komutlar Windows hesabınızla çalışır ve proje dışındaki dosyaları etkileyebilir. Genel izin yasakları geçerlidir.`,
         buttons: ['Vazgeç', 'Tam izin ver'], defaultId: 0, cancelId: 0, noLink: true
-      }) === 1,
+      })).response === 1,
       pickFolder: async (title, from) => {
         const result = await dialog.showOpenDialog(window!, { title, defaultPath: from, properties: ['openDirectory', 'createDirectory'] })
         return result.canceled ? null : result.filePaths[0] ?? null

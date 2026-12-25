@@ -18,7 +18,7 @@ Claude Code, OpenAI Codex ve Google Antigravity'yi tek sohbette toplayan Windows
 - **Claude hesabına bağlı hizmetleri kullanır:** Gmail, Google Drive, Slack gibi. Bunları yalnızca Claude çağırabilir; adını yazdığın istek bu yüzden Claude'a gider.
 - **Limitlerinden ne kaldığını gösterir.** Limit azalınca daha ucuz modele veya başka araca geçer ve bunu söyler. Eşikleri sen belirlersin. Limit dolar ve işi alacak başka araç kalmazsa görev, limit yenilenene kadar bekler.
 - **Görevleri aynı anda yürütür.** Ayrıca her proje için hafıza tutar ve istekle ilgili dosyaları bulur.
-- **Sohbetin çevresindeki işleri de kapsar.** Kod düzenleyici, terminal, Git (inceleme, commit, push, pull, dallar) ve yerel sitenin masaüstü, tablet ve telefon boyutunda önizlemesi vardır. Seçtiğin kodu, bir konsol hatasını veya sayfanın görüntüsünü araca gönderebilirsin.
+- **Sohbetin çevresindeki işleri de kapsar.** Kod düzenleyici, terminal, Git (inceleme, commit, push, pull, dallar) ve yerel sitenin masaüstü, tablet ve telefon boyutunda önizlemesi vardır. Seçtiğin kodu, bir konsol hatasını veya sayfanın görüntüsünü araca gönderebilir, yanıttaki komutu tek tıkla terminalde çalıştırabilirsin.
 - **Karar ve ölçümleri Obsidian kasasına yazabilir.** Yazarın kendi kasasının düzenine uyar; kasanda `AGENTS.md`, `Bilgi/Kayıt.md` ve `Projeler` klasörü bulunmalıdır.
 
 ![Değişikliği satır satır inceleme](docs/fark.png)
@@ -65,7 +65,7 @@ Trio araçları kendi kurulum klasörlerinde, `PATH` içinde ve npm'in genel kla
 
 ## Durum
 
-Sürüm 0.8.0, kişisel bir proje. Otomatik testler gerçek uygulamayı kullanır, ama araç yanıtları benzetilmiştir. Daha küçük bir test grubu gerçek araçları benzetilmiş modelle çalıştırır. Skill'leri, MCP çağrılarını, limitin dolmasını ve projedeki kanca ve sunucuların kendiliğinden çalışmadığını sınar.
+Sürüm 0.8.1, kişisel bir proje. Otomatik testler gerçek uygulamayı kullanır, ama araç yanıtları benzetilmiştir. Daha küçük bir test grubu gerçek araçları benzetilmiş modelle çalıştırır. Skill'leri, MCP çağrılarını, limitin dolmasını ve projedeki kanca ve sunucuların kendiliğinden çalışmadığını sınar.
 
 Gerçek modellerle şunlar birer kez denendi: her araçla küçük bir değişiklik, üç aracın birlikte çalıştığı beş adımlı ekip görevi, Codex'in iki dakikadan kısa sürede sıfırdan yazdığı küçük bir uygulama, Claude'a ve Codex'e görsel sorma. Daha uzun görevler ve Gmail gibi bir hesap hizmetinin çağrılması denenmedi.
 

@@ -164,7 +164,13 @@ if (args[0] === 'app-server') {
   for (const c of mark('hafiza')) say.push('```trio-hafiza\n' + JSON.stringify({ tur: 'karar', metin: c }) + '\n```')
   if (review) say.push(request.includes('[duzelt]') ? 'Hata var\nTRIO-SONUÇ: DÜZELT' : 'TRIO-SONUÇ: ONAY')
   if (todo && (!request.includes('[yarim]') || prompt.includes('İş listen var'))) say.push('TRIO-ADIM: BİTTİ')
-  const text = dispatch ? JSON.stringify(state.assignments ?? []) : summary ? 'Ana asistan sonucu.' : say.join('\n\n')
+  // Özet, uzmanın çitli bloklarını yalnız istem bunu isterse taşır: ilk satır yönerge, ikincisi veridir.
+  const recap = () => {
+    const [rule, data] = prompt.split('\n')
+    const blocks = rule.includes('çalıştıracağı komutları atlama') ? JSON.parse(data).sonuçlar.flatMap(r => r.sonuç.match(/```(?!trio-)\w+\n[\s\S]*?```/g) ?? []) : []
+    return ['Ana asistan sonucu.', ...blocks].join('\n\n')
+  }
+  const text = dispatch ? JSON.stringify(state.assignments ?? []) : summary ? recap() : say.join('\n\n')
   // Durum dosyasındaki "fail" görev sürerken de değişebilir: bağlantının yarıda kopması böyle benzetilir.
   // "failIn" yalnız denetimi (review) veya düzeltme turunu (fixing) düşürür.
   const now = JSON.parse(fs.readFileSync(stateFile, 'utf8'))

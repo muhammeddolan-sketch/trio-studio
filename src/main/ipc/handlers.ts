@@ -4,6 +4,7 @@ import { walk } from '../projects/walk.ts'
 import path from 'node:path'
 import { settingDefs, type SettingKey } from '../../shared/constants/settings.ts'
 import { s, type Schema } from '../../shared/schemas/schema.ts'
+import { shellLanguages } from '../../shared/shell.ts'
 import { pageUrl } from '../../shared/text.ts'
 import { projectDenyActions, type Attachment, type MemoryCategory } from '../../shared/types/domain.ts'
 import type { AgentInput, TeamInput } from '../agents/agents.ts'
@@ -19,7 +20,7 @@ import type { Studio } from '../services/studio.ts'
 /** Pencereye ve işletim sistemine bağlı işler; testte sahtesi verilir. */
 export interface Desktop {
   confirmGit?: (folder: string, operation: string, branch: string) => boolean
-  confirmTrust?: (folder: string) => boolean
+  confirmTrust?: (folder: string) => Promise<boolean>
   pickFolder: (title: string, from?: string) => Promise<string | null>
   saveText: (name: string, content: string) => Promise<string | null>
   reveal: (file: string) => void
@@ -108,12 +109,15 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
         denied: s.optional(s.array(s.oneOf(...projectDenyActions), projectDenyActions.length)),
         verify: s.optional(s.array(s.object({ id, command: s.string(500, 1), approved: s.boolean(), auto: s.boolean() }), 20))
       }))
-    }), ({ id, ...patch }) => {
-      if (patch.settings?.autonomy === 'full') {
+    }), async ({ id, ...patch }) => {
+      const full = patch.settings?.autonomy === 'full'
+      if (full) {
         const current = projects.get(id)
-        if (current.settings.autonomy !== 'full' && !desktop.confirmTrust?.(current.path)) return current
+        if (current.settings.autonomy !== 'full' && !await desktop.confirmTrust?.(current.path)) return current
       }
       const project = projects.update(id, patch)
+      // Beklenmez: onaylanan komut veya doğrulama dakikalarca sürebilir.
+      if (full) void engine.releaseWaiting(id).catch(error => studio.bus.emit({ type: 'toast', kind: 'error', text: (error as Error).message }))
       if (patch.settings?.excludes) void indexer.refresh(id)
       return project
     }),
@@ -301,6 +305,7 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
 
     'terminal.list': h(inProject, i => terminals.list(i.projectId)),
     'terminal.create': h(s.object({ projectId: id, cols: s.int(2, 500), rows: s.int(1, 300) }), i => terminals.create(i.projectId, root(i.projectId), settings.get('terminal.shell'), i.cols, i.rows)),
+    'terminal.run': h(s.object({ projectId: id, language: s.oneOf(...shellLanguages), command: s.string(20_000, 1) }), i => terminals.run(i.projectId, root(i.projectId), settings.get('terminal.shell'), i.language, i.command)),
     'terminal.history': h(withId, i => terminals.history(i.id)),
     'terminal.write': h(s.object({ id, data: s.string(100_000) }), i => terminals.write(i.id, i.data)),
     'terminal.resize': h(s.object({ id, cols: s.int(2, 500), rows: s.int(1, 300) }), i => terminals.resize(i.id, i.cols, i.rows)),

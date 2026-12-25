@@ -20,7 +20,7 @@ The interface, code comments and internal docs are in Turkish. Names in the code
 - **Uses the services connected to your Claude account,** such as Gmail, Google Drive or Slack. Only Claude can call them, so a request that names one goes to Claude.
 - **Shows how much of your limits is left.** When a limit runs low, Trio moves to a cheaper model or another tool and tells you. You set the thresholds. If a limit runs out and no other tool can take over, the task waits until it resets.
 - **Runs tasks in parallel.** It also keeps a memory for each project and finds the files related to a request.
-- **Covers the work around the chat.** There is a code editor, a terminal, Git (review, commit, push, pull, branches) and a preview of your local site at desktop, tablet and phone sizes. You can send selected code, a console error or a picture of the page to a tool.
+- **Covers the work around the chat.** There is a code editor, a terminal, Git (review, commit, push, pull, branches) and a preview of your local site at desktop, tablet and phone sizes. You can send selected code, a console error or a picture of the page to a tool, and run a command from an answer in the terminal with one click.
 - **Can write decisions and measurements to an Obsidian vault.** This follows the author's own vault, so yours needs an `AGENTS.md`, a `Bilgi/Kayıt.md` and a `Projeler` folder.
 
 ![Reviewing a change line by line](docs/fark.png)
@@ -67,7 +67,7 @@ Trio looks for each tool in its default install folder, in `PATH` and in npm's g
 
 ## Status
 
-Version 0.8.0, a personal project. The automated tests drive the real app, but the tool replies in them are simulated. A smaller set runs the real tools against a simulated model. It checks skills, MCP calls and running out of a limit, and that hooks and servers inside a project do not start by themselves.
+Version 0.8.1, a personal project. The automated tests drive the real app, but the tool replies in them are simulated. A smaller set runs the real tools against a simulated model. It checks skills, MCP calls and running out of a limit, and that hooks and servers inside a project do not start by themselves.
 
 With the real models, each of these has been tried once: a small edit per tool, a five-step team task that used all three, a small app written from scratch by Codex in under two minutes, and a question about an image to Claude and to Codex. Longer tasks and calls to an account service such as Gmail have not been tried.
 

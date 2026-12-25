@@ -33,6 +33,8 @@ export interface PromptInput {
   approvedPlan?: string | null
   assignment?: string
   goalCheck?: boolean
+  /** Kullanıcı projeye tam izin verdi. */
+  fullAccess?: boolean
   /** Uzmanın önceki turda çıkardığı iş listesi. */
   plan: PlanItem[]
   images: string[]
@@ -74,7 +76,7 @@ Yeni dosya için "@@trio dosya yol" ile tam içeriği yaz ve "@@trio son" ile bi
   const requests = write || p.kind === 'plan' ? `Paket kurmak, test, derleme veya projeyi etkileyen başka bir komut gerekiyorsa kendin çalıştırma. Uygulama proje iznini denetler. Komutu Windows cmd biçiminde şu blokla iste:
 \`\`\`trio-istek
 {"komut":"npm install ornek","neden":"kısa gerekçe"}
-\`\`\`
+\`\`\`${p.fullAccess ? '\nKullanıcı bu projeye tam izin verdi: onay isteme, komutu kullanıcıya yazdırma, bu blokla iste. Uygulama sormadan çalıştırıp sonucu sana döndürür.' : ''}
 Projede kalıcı olarak bilinmesi gereken yeni bir karar veya çözüm çıktıysa (çoğu görevde çıkmaz) ekle:
 \`\`\`trio-hafiza
 {"tur":"karar","metin":"tek cümle"}
@@ -84,6 +86,7 @@ Türler: amac, mimari, teknoloji, tasarim, standart, tercih, karar, cozum, sorun
 \`\`\`trio-soru
 {"soru":"Karar nedir?","secenekler":["Birinci seçenek","İkinci seçenek"],"oneri":1}
 \`\`\`` : null
+  const manual = p.kind === 'review' || (p.fullAccess && requests) ? null : 'Kullanıcının kendisinin çalıştıracağı komutu ```powershell çitiyle ayrı blokta ver, bloğa yalnız komutu yaz. Kullanıcı onu tek tıkla proje klasöründe çalıştırabilir.'
   const skill = p.skill && `Kullanıcı bu göreve şu yönergeyi seçti; isteği buna göre yap. ${p.skill.dir
     ? `Dosyaları ${p.skill.dir}/ içinde, yönergedeki göreli yolları oradan aç. Betik çalıştırmak gerekirse kendin çalıştırma, komut olarak iste ve "${p.skill.source}" yolunu kullan.`
     : 'Skill klasöründeki başka dosyayı açamazsın.'}
@@ -112,7 +115,7 @@ Bir maddeye başlarken tek satır "TRIO-ADIM: 1" gibi numarasını, hepsi gerçe
   return [
     boundary,
     section(`Rolün: ${p.agent.name}`, [p.agent.instructions, tasks[p.kind]].join('\n')),
-    section('Çalışma biçimi', [how, plan, requests, choice, verdict].filter(Boolean).join('\n\n')),
+    section('Çalışma biçimi', [how, plan, requests, choice, manual, verdict].filter(Boolean).join('\n\n')),
     section('Proje kuralları', p.rules && clip(p.rules, 6000)),
     section('Proje hafızası', p.memories.map(m => `- (${categoryNames[m.category]}) ${m.content}`).join('\n')),
     section('Notlardan', p.notes),

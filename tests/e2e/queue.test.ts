@@ -14,7 +14,8 @@ const menu = async (title: string, item: string) => {
 
 test('sıradaki görev sürüklenir, öne alınır, duraklatılır, iptal edilir ve yeniden denenir', async () => {
   const { page } = t
-  await ask(t, 'Selam iş bir [bekle:9000]')
+  // Aşağıda iptal edilene dek sürmeli: yavaş bilgisayarda erken biterse sıra kendiliğinden ilerler.
+  await ask(t, 'Selam iş bir [bekle:120000]')
   await row('iş bir').getByText('Çalışıyor').waitFor()
   await page.getByLabel('Mesaj', { exact: true }).fill('Selam iş iki')
   await page.getByRole('button', { name: 'Sıraya ekle' }).click()

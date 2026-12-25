@@ -1,25 +1,33 @@
 import { memo, useMemo, useState, type MouseEvent } from 'react'
 import { providerNames } from '../../../shared/constants/settings.ts'
+import { isShellLanguage } from '../../../shared/shell.ts'
 import type { Message, Task } from '../../../shared/types/domain.ts'
 import { FileIcon, Icon, ProviderMark } from '../../components/icons.tsx'
 import { attempt, Button, confirm, IconButton, Textarea, toast } from '../../components/ui.tsx'
 import { call } from '../../lib/api.ts'
 import { activeStatuses, baseName, busyStatuses, time } from '../../lib/format.ts'
 import { renderMarkdown } from '../../lib/markdown.ts'
-import { forkMessage } from '../../stores/app.ts'
+import { forkMessage, runInTerminal } from '../../stores/app.ts'
 import { openFile } from '../../stores/files.ts'
 import { TaskCard, TaskOutcome } from './TaskCard.tsx'
 
 export const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => toast('Kopyalandı'), () => toast('Panoya yazılamadı', 'error'))
 
-export function Markdown({ text }: { text: string }) {
-  const html = useMemo(() => renderMarkdown(text), [text])
+export function Markdown({ text, runnable = false }: { text: string; runnable?: boolean }) {
+  const html = useMemo(() => renderMarkdown(text, runnable), [text, runnable])
   const click = (e: MouseEvent) => {
     const target = e.target as Element
     const link = target.closest('a')
     if (link) { e.preventDefault(); void attempt(() => call('app.external', { url: link.href })) }
-    const button = target.closest('[data-copy]')
-    if (button) copy(button.closest('.code')!.querySelector('code')!.textContent!)
+    const button = target.closest<HTMLButtonElement>('[data-copy], [data-run]')
+    if (!button) return
+    const code = button.closest('.code')!.querySelector('code')!.textContent!
+    const { run } = button.dataset
+    if (run === undefined) return copy(code)
+    if (!isShellLanguage(run)) return
+    // Çift tıklama komutu iki kez çalıştırmasın.
+    button.disabled = true
+    void runInTerminal(run, code).finally(() => setTimeout(() => { button.disabled = false }, 600))
   }
   return <div className="md" onClick={click} dangerouslySetInnerHTML={{ __html: html }} />
 }
@@ -75,7 +83,7 @@ function Reply({ message, task }: { message: Message; task?: Task }) {
   return <article className="message reply">
     <header>{provider ? <ProviderMark id={provider} /> : <Icon name="users" size={13} />}<b>{message.agentName ?? 'Asistan'}</b>{provider && <small>{providerNames[provider]}</small>}<small>{time(message.createdAt)}</small></header>
     {task && <TaskCard task={task} live={live} />}
-    {!live && message.content && <Markdown text={message.content} />}
+    {!live && message.content && <Markdown text={message.content} runnable />}
     {!live && message.status === 'cancelled' && <p className="faint">İptal edildi</p>}
     {task && <TaskOutcome task={task} />}
     {!live && <div className="actions">{task && <IconButton icon="refresh" size={14} label="Yeniden yanıtla" disabled={active} onClick={() => attempt(() => call('tasks.regenerate', { messageId: message.id }))} />}{common}</div>}

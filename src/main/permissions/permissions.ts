@@ -38,7 +38,7 @@ export class Permissions {
         if (autonomy === 'full' || autonomy === 'limited') return autonomy === 'full' ? 'allow' : 'ask'
         return verdict === 'allow' && (autonomy === 'ask' || autonomy === 'custom') ? 'ask' : verdict
       }
-      case 'obsidian.write': return this.#settings.get('obsidian.autoWrite') ? 'allow' : 'ask'
+      case 'obsidian.write': return autonomy === 'full' || this.#settings.get('obsidian.autoWrite') ? 'allow' : 'ask'
       case 'git.commit':
       case 'mcp.call': return autonomy === 'full' ? 'allow' : 'ask'
       case 'git.push': {

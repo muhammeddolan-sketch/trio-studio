@@ -8,7 +8,7 @@ import { attempt, Button, IconButton } from '../../components/ui.tsx'
 import { useNow } from '../../hooks/use.ts'
 import { call } from '../../lib/api.ts'
 import { baseName, duration, kindNames, statusNames } from '../../lib/format.ts'
-import { app, loadEvents, revert, show } from '../../stores/app.ts'
+import { app, loadEvents, revert, setAutonomy, show } from '../../stores/app.ts'
 import { Markdown } from './MessageView.tsx'
 
 const toolIcons: Record<string, IconName> = { read: 'eye', search: 'search', edit: 'edit', create: 'filePlus', delete: 'trash', command: 'terminal', mcp: 'server', other: 'tool' }
@@ -182,12 +182,15 @@ function Changes({ checkpoint: c }: { checkpoint: Checkpoint }) {
 export function ApprovalCard({ approval: a }: { approval: Approval }) {
   const [busy, setBusy] = useState(false)
   const decide = async (approved: boolean, always = false) => { setBusy(true); await attempt(() => call('approvals.decide', { id: a.id, approved, always })); setBusy(false) }
+  const trust = async () => { setBusy(true); await setAutonomy(a.projectId, 'full'); setBusy(false) }
   const mcp = a.action === 'mcp.call'
   const command = ['command.run', 'package.install', 'package.remove', 'git.push'].includes(a.action)
+  // Yalnız tam iznin sonuçlandıracağı soruda çıkar.
+  const trustable = app.use(s => s.projects.find(p => p.id === a.projectId)?.settings.autonomy !== 'full') && !!a.taskId && (command || mcp)
   return <section className={`changes waiting${a.risk === 'high' ? ' high' : ''}`} aria-label="Onay isteği">
     <header><Icon name={command ? 'terminal' : mcp ? 'server' : 'info'} /><b className="grow">{a.title}</b>{a.risk === 'high' && <small className="risk">Dikkat</small>}</header>
     {mcp && <p>Asistan bu MCP aracını şu girdiyle çağırmak istiyor. Yaptığını Trio geri alamaz.</p>}
     {a.details.map(d => mcp ? <div key={d} className="command"><code className="scroll">{d}</code></div> : command ? <div key={d} className="command"><code>{d}</code><IconButton icon="copy" size={13} label="Komutu kopyala" onClick={() => void navigator.clipboard.writeText(d)} /></div> : <p key={d}>{d}</p>)}
-    <div className="inline end"><Button small look="ghost" disabled={busy} onClick={() => decide(false)}>Reddet</Button>{mcp && <Button small look="ghost" disabled={busy} onClick={() => decide(true, true)}>Bu görevde sorma</Button>}<Button small look="primary" busy={busy} onClick={() => decide(true)}>{command || mcp ? 'Çalıştır' : 'Onayla'}</Button></div>
+    <div className="inline end wrap">{trustable && <Button small look="ghost" disabled={busy} onClick={trust}>Tam izin ver</Button>}<Button small look="ghost" disabled={busy} onClick={() => decide(false)}>Reddet</Button>{mcp && <Button small look="ghost" disabled={busy} onClick={() => decide(true, true)}>Bu görevde sorma</Button>}<Button small look="primary" busy={busy} onClick={() => decide(true)}>{command || mcp ? 'Çalıştır' : 'Onayla'}</Button></div>
   </section>
 }

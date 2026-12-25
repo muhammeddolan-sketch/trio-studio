@@ -55,6 +55,26 @@ describe('MCP geçidi (araç yanıtları sahte)', { concurrency: 6 }, () => {
     assert.ok(s.notes.includes('Onay bekliyor'))
   })
 
+  for (const provider of ['claude', 'codex', 'antigravity'] as ProviderId[]) it(`${provider}: tam izinde çağrı sorulmadan gider`, async () => {
+    const s = await ready()
+    s.projects.update(s.project.id, { settings: { autonomy: 'full' } })
+    const task = await s.wait(s.send('a.js dosyasını açıkla [mcp:yanki/yaz:{"metin":"elma"}]', { provider }).id)
+    assert.equal(task.status, 'succeeded', task.error ?? '')
+    assert.deepEqual(s.served(), ['yaz elma'])
+    assert.ok(!s.engine.events(task.id).some(e => e.type === 'approval'))
+  })
+
+  it('görev sürerken tam izin verilince bekleyen çağrı gider', async () => {
+    const s = await ready()
+    const { id } = s.send('Merhaba [mcp:yanki/yaz:{"metin":"bir"}] [mcp:yanki/oku:{"metin":"iki"}]', { provider: 'claude' })
+    await s.asked()
+    s.projects.update(s.project.id, { settings: { autonomy: 'full' } })
+    await s.engine.releaseWaiting(s.project.id)
+    assert.equal((await s.wait(id)).status, 'succeeded')
+    assert.deepEqual(s.served(), ['yaz bir', 'oku iki'])
+    assert.equal(s.engine.events(id).filter(e => e.type === 'approval').length, 1)
+  })
+
   it('reddedilen çağrı hiç gitmez, asistan bunu öğrenip sürdürür', async () => {
     const s = await ready()
     const { id } = s.send('Merhaba [mcp:yanki/yaz:{"metin":"elma"}]', { provider: 'claude' })

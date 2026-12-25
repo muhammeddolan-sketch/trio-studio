@@ -56,9 +56,10 @@ export function Composer({ mode }: { mode: Mode }) {
   const [at, setAt] = useState(0)
   const [hidden, setHidden] = useState('')
   const [plan, setPlan] = useState<{ route: RoutePreview; files: SelectedFile[] } | null>(null)
-  const blocked = !!project.archivedAt || project.missing
-  const usable = agents.filter(a => a.enabled && (!a.projectIds || a.projectIds.includes(project.id)))
   const conversationId = app.use(s => s.conversationId)
+  // Proje açılırken sohbet biraz sonra gelir; taslağın yeri olmadan yazılan metin kaybolurdu.
+  const blocked = !!project.archivedAt || project.missing || !conversationId
+  const usable = agents.filter(a => a.enabled && (!a.projectIds || a.projectIds.includes(project.id)))
 
   // ── Kim çalışacak, hangi dosyalar gidecek ──
   const { text, files, excluded, attachments, teamId, agentId, provider, model, effort } = draft

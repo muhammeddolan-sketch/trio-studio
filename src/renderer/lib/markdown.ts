@@ -1,5 +1,6 @@
 import hljs from 'highlight.js/lib/common'
 import { Marked } from 'marked'
+import { isShellLanguage } from '../../shared/shell.ts'
 
 export const escapeHtml = (text: string) => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 
@@ -14,7 +15,7 @@ export function highlight(code: string, language = '') {
 }
 
 /** Model metni güvenilmez: ham HTML yazı olarak gösterilir, görsel yüklenmez, yalnız web bağlantısı açılır. */
-const marked = new Marked({
+const create = (runnable: boolean) => new Marked({
   gfm: true, breaks: true,
   renderer: {
     html: ({ text }) => escapeHtml(text),
@@ -23,9 +24,11 @@ const marked = new Marked({
       const label = this.parser.parseInline(tokens)
       return /^https?:\/\//i.test(href) ? `<a href="${escapeHtml(href)}" title="${escapeHtml(href)}">${label}</a>` : label
     },
-    code: ({ text, lang }) => {
+    code: ({ text, lang, raw }) => {
       const language = (lang ?? '').split(/\s/)[0]!.toLowerCase()
-      return `<div class="code"><div class="code-bar"><span>${escapeHtml(language || 'metin')}</span><button type="button" data-copy>Kopyala</button></div><pre tabindex="0"><code>${highlight(text, language)}</code></pre></div>`
+      // Kapanmamış çit yarım kalmış yanıttır; yarım komut çalıştırılmaz.
+      const run = runnable && isShellLanguage(language) && text.trim() && /\n[ \t]*(`{3,}|~{3,})\s*$/.test(raw)
+      return `<div class="code"><div class="code-bar"><span class="grow">${escapeHtml(language || 'metin')}</span>${run ? `<button type="button" data-run="${language}">Terminalde çalıştır</button>` : ''}<button type="button" data-copy>Kopyala</button></div><pre tabindex="0"><code>${highlight(text, language)}</code></pre></div>`
     },
     table(token) {
       const row = (cells: typeof token.header, tag: string) => `<tr>${cells.map(c => `<${tag}${c.align ? ` style="text-align:${c.align}"` : ''}>${this.parser.parseInline(c.tokens)}</${tag}>`).join('')}</tr>`
@@ -33,4 +36,7 @@ const marked = new Marked({
     }
   }
 })
-export const renderMarkdown = (text: string) => marked.parse(text, { async: false })
+const plain = create(false)
+const withRun = create(true)
+/** `runnable`: kabuk bloklarına "Terminalde çalıştır" düğmesi koyar; yalnız tamamlanmış asistan yanıtında açılır. */
+export const renderMarkdown = (text: string, runnable = false) => (runnable ? withRun : plain).parse(text, { async: false })

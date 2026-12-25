@@ -108,7 +108,7 @@ kbd { background: var(--control); border-radius: 5px; padding: 2px 7px; color: v
 .md a { color: var(--sky); text-underline-offset: 3px } .md blockquote { margin: 10px 0 0; padding-left: 13px; border-left: 2px solid var(--hover); color: var(--dim) }
 .md :not(pre) > code { background: var(--control); border-radius: 5px; padding: 1px 5px; font-size: .88em }
 .code { background: var(--deep); border-radius: 10px; overflow: hidden } .code-bar { display: flex; justify-content: space-between; align-items: center; padding: 4px 6px 0 13px; font-size: 12px; color: var(--faint) }
-.code-bar button { padding: 3px 8px; border-radius: 6px } .code-bar button:hover { background: var(--control); color: var(--ink) }
+.code-bar button { padding: 3px 8px; border-radius: 6px } .code-bar button:hover { background: var(--control); color: var(--ink) } .code-bar button:disabled { opacity: .5 } .code-bar .grow { flex: 1; min-width: 0 }
 .code pre { padding: 6px 13px 12px; overflow: auto; max-height: 440px; line-height: 1.55 }
 .table { overflow: auto } .md table { border-collapse: collapse; font-size: 13px } .md th, .md td { padding: 6px 12px 6px 0; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; min-width: 70px } .md th { font-weight: 600; color: var(--dim) }
 .hljs-comment, .hljs-quote { color: #89928f } .hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-name { color: var(--peach) } .hljs-string, .hljs-regexp, .hljs-addition { color: var(--lime) } .hljs-number, .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable { color: var(--amber) }

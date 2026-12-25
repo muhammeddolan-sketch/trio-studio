@@ -9,6 +9,7 @@ import { call } from '../../lib/api.ts'
 import { bytes, dateTime } from '../../lib/format.ts'
 import { comboFor, comboOf, shortcutDefs, shortcutIds, type ShortcutId } from '../../lib/shortcuts.ts'
 import { app, currentProject, saveSetting, show, type SettingsPage } from '../../stores/app.ts'
+import { AutonomySelect } from '../projects/Projects.tsx'
 import { AgentsPage, TeamsPage } from './Agents.tsx'
 import { settingsPages, type Field } from './pages.ts'
 
@@ -21,6 +22,7 @@ export function SettingsDialog({ page }: { page: SettingsPage }) {
       <section key={page} className="scroll">
         <header><h3>{def.label}</h3>{def.prefix && <Button small look="ghost" onClick={reset}>Varsayılana dön</Button>}</header>
         {def.intro && <p className="faint">{def.intro}</p>}
+        {page === 'permissions' && <AutonomyRow />}
         {def.fields?.map(f => <FieldRow key={f.key} field={f} />)}
         {page === 'accounts' && <AccountsPage />}
         {page === 'providers' && <ProvidersPage />}
@@ -36,6 +38,12 @@ export function SettingsDialog({ page }: { page: SettingsPage }) {
       </section>
     </div>
   </Dialog>
+}
+
+function AutonomyRow() {
+  const project = app.use(currentProject)
+  return <div className="setting"><span>Çalışma biçimi<small>{project ? `${project.name} projesi için` : 'Tam veya kısıtlı izin vermek için önce bir proje aç.'}</small></span>
+    {project && <AutonomySelect project={project} />}</div>
 }
 
 function FieldRow({ field: f }: { field: Field }) {
@@ -203,7 +211,7 @@ function ObsidianPage() {
       {!data.pages.length && <small className="error-text">Projeler klasöründe tip: proje taşıyan sayfa yok</small>}</span>
       <Select label="Projenin sayfası" value={linked} onChange={link} options={[{ value: null as string | null, label: 'Bağlı değil' },
         ...(linked && !data.pages.some(p => p.name === linked) ? [{ value: linked as string | null, label: linked, hint: 'Kasada bulunamadı' }] : []), ...data.pages.map(p => ({ value: p.name as string | null, label: p.name, hint: p.status }))]} /></div>}
-    <FieldRow field={{ key: 'obsidian.autoWrite', label: 'Kabul edilen kararları sormadan yaz', hint: 'Kapalıyken Hafıza panelinde onayını bekler', type: 'switch' }} />
+    <FieldRow field={{ key: 'obsidian.autoWrite', label: 'Kabul edilen kararları sormadan yaz', hint: 'Kapalıyken Hafıza panelinde onayını bekler. Tam izinli projede sorulmaz.', type: 'switch' }} />
     <FieldRow field={{ key: 'obsidian.qmd', label: 'Görevlerde kasada ara', hint: 'qmd kuruluysa en ilgili iki bilgi göreve eklenir', type: 'switch' }} />
   </>
 }

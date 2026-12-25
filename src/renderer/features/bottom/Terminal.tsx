@@ -14,12 +14,14 @@ export default function Terminal() {
   const projectId = app.use(s => s.projectId)!
   const [items, setItems] = useState<Info[]>([])
   const [current, setCurrent] = useState<string | null>(null)
+  const wanted = app.use(s => s.terminal)
   const refresh = async (select?: string) => {
     const list = await call('terminal.list', { projectId })
     setItems(list)
-    setCurrent(c => select ?? (list.some(t => t.id === c) ? c : list[0]?.id ?? null))
+    setCurrent(c => [select, c].find(id => list.some(t => t.id === id)) ?? list[0]?.id ?? null)
   }
-  useEffect(() => { void refresh(); return onEvent(e => { if (e.type === 'terminal.exit') void refresh() }) }, [projectId])
+  // Sohbetten çalıştırılan komutun terminali öne gelir; panel o anda ilk kez açılıyor olabilir.
+  useEffect(() => { void refresh(wanted?.id); return onEvent(e => { if (e.type === 'terminal.exit') void refresh() }) }, [projectId, wanted])
   const create = () => attempt(async () => refresh((await call('terminal.create', { projectId, cols: 100, rows: 20 })).id))
   const close = (id: string) => attempt(async () => { await call('terminal.close', { id }); await refresh() })
   if (!items.length) return <Empty icon="terminal" title="Açık terminal yok"><Button small icon="plus" onClick={create}>Terminal aç</Button></Empty>

@@ -1,4 +1,5 @@
 import type { Settings, SettingKey } from '../../shared/constants/settings.ts'
+import type { ShellLanguage } from '../../shared/shell.ts'
 import type { Effort, Agent, AppEvent, Approval, Attachment, Checkpoint, Conversation, IndexStatus, Message, ProcessInfo, Project, ProviderId, ProviderInfo, QuotaState, Task, TaskEvent, Team } from '../../shared/types/domain.ts'
 import { attempt, confirm, prompt, toast } from '../components/ui.tsx'
 import { call, dropFiles, onEvent } from '../lib/api.ts'
@@ -57,6 +58,8 @@ interface State {
   page: Page
   rightTab: 'team' | 'tasks' | 'memory'
   bottomTab: 'changes' | 'terminal' | 'processes' | 'errors'
+  /** Komutun gönderildiği terminal. Her çalıştırmada yeni nesnedir: aynı terminal yeniden öne gelsin. */
+  terminal: { id: string } | null
   /** Orta genişlikte sağ panel sohbetin üstüne açılır; bu durum kaydedilmez. */
   overlay: boolean
 }
@@ -64,7 +67,7 @@ interface State {
 export const app = createStore<State>({
   ready: false, settings: {} as Settings, projects: [], projectId: null, conversations: [], conversationId: null, messages: [], more: false, loading: false,
   tasks: [], texts: {}, events: {}, approvals: [], checkpoints: [], agents: [], teams: [], update: null, providers: [], quotas: [], processes: [], index: null,
-  drafts: {}, view: null, page: 'main', rightTab: 'team', bottomTab: 'changes', overlay: false
+  drafts: {}, view: null, page: 'main', rightTab: 'team', bottomTab: 'changes', terminal: null, overlay: false
 })
 const { get, set } = app
 
@@ -72,11 +75,21 @@ export const currentProject = (s: State) => s.projects.find(p => p.id === s.proj
 export const show = (view: View) => set({ view })
 
 // ── Ayarlar ───────────────────────────────────────────────────
+let settingsTurn = 0
+/** Yanıt beklenirken ayar değiştiyse eldeki eskidir, yazılmaz: her kayıt kendi olayıyla yeniden okutur. */
+async function refreshSettings() {
+  const turn = ++settingsTurn
+  const [settings, providers] = await Promise.all([call('settings.all'), call('providers.list')])
+  if (turn === settingsTurn) set({ settings, providers })
+}
 export async function saveSetting<K extends SettingKey>(key: K, value: Settings[K]) {
   const before = get().settings
+  settingsTurn++
   set({ settings: { ...before, [key]: value } })
   const saved = await attempt(async () => { await call('settings.set', { key, value }); return true })
-  if (!saved) set({ settings: before })
+  if (saved) return
+  set({ settings: before })
+  await refreshSettings().catch(() => {})
 }
 
 // ── Proje ─────────────────────────────────────────────────────
@@ -102,6 +115,21 @@ export async function openProject(id: string) {
     else if (!project.archivedAt) await newChat()
   })
 }
+/** Tam izin ana süreçte bir kez onaylanır; vazgeçilirse seçim eskisi gibi kalır ve bu söylenir. */
+export const setAutonomy = (id: string, autonomy: Project['settings']['autonomy']) => attempt(async () => {
+  const saved = (await call('projects.update', { id, settings: { autonomy } })).settings.autonomy
+  if (saved !== autonomy) toast('Tam izin verilmedi, çalışma biçimi değişmedi')
+  else if (autonomy === 'full') toast('Tam izin açık, asistan onay istemeden sürdürecek', 'success')
+})
+/** Asistanın yazdığı komutu projenin terminalinde çalıştırır; yalnız kullanıcının tıklamasıyla çağrılır. */
+export const runInTerminal = (language: ShellLanguage, command: string) => attempt(async () => {
+  const { projectId } = get()
+  if (!projectId) return
+  const { id } = await call('terminal.run', { projectId, language, command })
+  if (get().projectId !== projectId) return
+  set({ terminal: { id } })
+  openTerminal()
+})
 /** Terminal alt paneldedir; dar pencerede kendi sayfasında açılır. */
 export function openTerminal() {
   set({ bottomTab: 'terminal', page: 'bottom', view: null })
@@ -290,7 +318,7 @@ function handle(event: AppEvent) {
   switch (event.type) {
     case 'projects': return void refreshProjects()
     // Sağlayıcının açık olup olmadığı ayardan gelir; liste de birlikte tazelenir.
-    case 'settings': return void Promise.all([call('settings.all'), call('providers.list')]).then(([settings, providers]) => set({ settings, providers }))
+    case 'settings': return void refreshSettings()
     case 'conversations': if (event.projectId === projectId) void refreshConversations(projectId); return
     case 'message':
       if (event.message.conversationId === conversationId) set(s => ({ messages: upsert(s.messages, event.message, m => m.id === event.message.id).sort((a, b) => a.seq - b.seq) }))
