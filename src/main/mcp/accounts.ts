@@ -19,7 +19,7 @@ const page = (text: string) => `<!doctype html><meta charset="utf-8"><title>Trio
 export const newClient = () => new Client({ name: 'trio-studio', version: '1.0.0' })
 
 export class SignInNeeded extends Error {
-  constructor() { super('Oturum açman gerekiyor. Ayarlar, MCP sunucuları sayfasından açabilirsin.') }
+  constructor() { super('Oturum açman gerekiyor. Eklentiler, Bağlantılar sekmesinden açabilirsin.') }
 }
 
 /**

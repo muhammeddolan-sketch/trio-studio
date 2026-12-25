@@ -9,7 +9,7 @@ renderer (React)  ──IPC (tipli, doğrulanan)──  main
                                                 ├─ agents        uzman ve ekip
                                                 ├─ orchestrator  yönlendirme, bağlam, çalışma kopyası, kuyruk
                                                 ├─ providers     claude, codex, antigravity uyarlayıcıları, kota
-                                                ├─ skills        üç aracın ve eklentilerin skill'leri, yalnız okunur
+                                                ├─ skills        üç aracın ve eklentilerin skill'leri, yalnız okunur; uygulamadan eklenenler `skiller/` klasöründe
                                                 ├─ mcp           MCP geçidi, sunucu bağlantıları, oturumlar
                                                 ├─ permissions   tek izin kapısı, onaylar
                                                 ├─ checkpoints   geri dönüş noktaları

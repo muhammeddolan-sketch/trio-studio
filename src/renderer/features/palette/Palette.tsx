@@ -28,6 +28,7 @@ export function Palette({ mode }: { mode: 'commands' | 'files' }) {
       ...(projectId ? [{ key: 'new', label: 'Yeni sohbet', icon: 'plus' as const, combo: combo('newChat'), run: () => void newChat() }, { key: 'files', label: 'Dosya ara', icon: 'search' as const, combo: combo('files'), run: () => show({ kind: 'palette', mode: 'files' }) },
         { key: 'git', label: 'Git: değişiklikler ve commit', icon: 'branch' as const, run: () => show({ kind: 'git' }) }, { key: 'preview', label: 'Önizleme', icon: 'eye' as const, run: () => openPreview() },
         { key: 'project', label: 'Proje ayarları', icon: 'settings' as const, run: () => show({ kind: 'project' }) }] : []),
+      { key: 'extensions', label: "Eklentiler: skill'ler ve bağlantılar", icon: 'book', run: () => show({ kind: 'extensions', tab: 'skills' }) },
       { key: 'open', label: 'Klasör aç', icon: 'folder', run: () => void pickProject() }, { key: 'create', label: 'Yeni proje', icon: 'folderPlus', run: () => void createProject() },
       ...conversations.filter(c => !c.archivedAt).map(c => ({ key: c.id, label: c.title, hint: 'Sohbet', icon: 'chat' as const, run: () => void openConversation(c.id) })),
       ...projects.filter(p => !p.archivedAt && p.id !== projectId).map(p => ({ key: p.id, label: p.name, hint: 'Proje', icon: 'folder' as const, run: () => void openProject(p.id) })),

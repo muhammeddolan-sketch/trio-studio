@@ -40,6 +40,12 @@
 - [x] Gerçek modelle iki dakikadan uzun görev (0.7.2): Codex 135 sn, komut onayından sonra kendisi devam etti
 - [ ] Hesabın limitinin gerçekten dolması
 
+## Eklentiler ekranı (sonraki sürüm)
+- [x] Skill'ler, eklentiler ve bağlantılar tek ekranda (`features/extensions`); Ayarlar'dan taşındı
+- [x] Klasörden ve GitHub'dan skill ekleme, metnini okuma, silme (`skills/github.ts`; GitHub yanıtları benzetilmiş)
+- [x] Açık skill Antigravity'ye metniyle gider, toplam 24.000 karakter sınırı
+- [ ] Arayüz testleri ve gözle bakma
+
 ## 0.8.2
 - [x] Yok sayılan adı taşıyan dosya (git çalışma klasöründeki `.git`) silinmiş sanılıp projeden silinmez (`workspace.ts`)
 - [x] "Sen başlat", "çalıştır" gibi istekler iş sayılır (`router.ts`); tam izinde sohbet ve araştırma adımı da komut ister, sonucu görüp yanıtlar (benzetilmiş araçlarla)

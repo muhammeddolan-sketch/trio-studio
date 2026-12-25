@@ -140,7 +140,7 @@ export class Mcp {
     const fail = (id: string, text: string) => { if (!input.broken.has(id)) failed.push(text); input.broken.add(id) }
     const names = new Set<string>()
     const work = known.map(async ({ id, server, hash }) => {
-      if (saved[id]!.hash !== hash) { fail(id, `${server.name} kullanılmadı: tanımı değişmiş. Ayarlar, MCP sunucuları sayfasından yeniden aç.`); return }
+      if (saved[id]!.hash !== hash) { fail(id, `${server.name} kullanılmadı: tanımı değişmiş. Eklentiler, Bağlantılar sekmesinden yeniden aç.`); return }
       // Araç adları "mcp__sunucu__araç" biçiminde kurulur; çift ve uçtaki alt çizgi adı bozar.
       const base = server.name.replace(/[^a-z\d-]+/gi, '_').slice(0, 32).replace(/^_|_$/g, '') || 'mcp'
       let slug = base

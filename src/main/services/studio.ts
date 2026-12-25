@@ -61,7 +61,7 @@ export function createStudio(options: StudioOptions) {
   const attachments = new Attachments(at('ekler'))
   const obsidian = new Obsidian(db, bus, settings, permissions)
   const home = options.home ?? homedir()
-  const skills = new Skills(home)
+  const skills = new Skills(home, at('skiller'))
   const mcp = new Mcp({ settings, permissions, providers, home, accounts: new Accounts(at('mcp-oturum.bin'), options.seal) })
   const engine = new Engine({
     db, bus, settings, projects, conversations, agents, memory, checkpoints, permissions, providers, workspaces, indexer, processes, skills, mcp,

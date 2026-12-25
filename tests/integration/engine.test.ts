@@ -708,12 +708,13 @@ describe('görev motoru (sahte araçlarla)', { concurrency: 6 }, () => {
       assert.equal(task.status, 'succeeded', task.error ?? '')
       seen[provider] = s.calls().at(-1)
       assert.match(seen[provider].prompt, /## Seçilen skill: dugme[^]*<skill>\nDüğme YEŞİL olur\.\n<\/skill>/)
-      assert.ok(!seen[provider].prompt.includes('ÖTEKİ METİN'), 'kendiliğinden skill metni isteğe eklenmez')
+      if (provider !== 'antigravity') assert.ok(!seen[provider].prompt.includes('ÖTEKİ METİN'), 'dosya açabilen araca metin eklenmez')
       assert.ok(s.engine.events(task.id).some(e => e.type === 'context' && e.data.skill === 'dugme'))
       if (provider !== 'antigravity') assert.ok(fs.existsSync(path.join(seen[provider].cwd, '.trio-ek/skill/dugme/ref/renk.md')), 'skill dosyaları kopyada durur')
     }
     assert.match(seen.codex.prompt, /- oteki: Düğme kuralları → \.trio-ek\/skill\/oteki\/SKILL\.md/)
     assert.ok(!seen.antigravity.prompt.includes('.trio-ek'), 'dosya açamayan araca yol verilmez')
+    assert.match(seen.antigravity.prompt, /- oteki: Düğme kuralları\n<skill>\nÖTEKİ METİN\n<\/skill>/, 'onun yerine açık skill metniyle gider')
     assert.ok(!fs.existsSync(path.join(s.root, '.trio-ek')))
     // Skill seçilmeyen sonraki görev eskisinin dosyalarını görmez.
     s.settings.set('skills.auto', [])

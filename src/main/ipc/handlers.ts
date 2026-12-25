@@ -5,7 +5,7 @@ import path from 'node:path'
 import { settingDefs, type SettingKey } from '../../shared/constants/settings.ts'
 import { s, type Schema } from '../../shared/schemas/schema.ts'
 import { shellLanguages } from '../../shared/shell.ts'
-import { pageUrl } from '../../shared/text.ts'
+import { clip, pageUrl } from '../../shared/text.ts'
 import { projectDenyActions, type Attachment, type MemoryCategory } from '../../shared/types/domain.ts'
 import type { AgentInput, TeamInput } from '../agents/agents.ts'
 import { listBackups } from '../database/db.ts'
@@ -16,6 +16,7 @@ import { findServers } from '../integrations/preview.ts'
 import { categories } from '../memory/memory.ts'
 import { classifyCommand } from '../permissions/permissions.ts'
 import type { Studio } from '../services/studio.ts'
+import { findSkills } from '../skills/github.ts'
 
 /** Pencereye ve işletim sistemine bağlı işler; testte sahtesi verilir. */
 export interface Desktop {
@@ -41,6 +42,7 @@ const h = <I, O>(input: Schema<I>, run: (input: I) => O | Promise<O>) => ({ inpu
 const id = s.id()
 const rel = s.string(400, 1)
 const provider = s.oneOf('claude', 'codex', 'antigravity')
+const skillRef = s.object({ projectId: s.nullable(id), id: s.string(400, 1) })
 const mcpServer = s.object({ projectId: s.nullable(id), id: s.string(300, 1) })
 const kind = s.oneOf('chat', 'plan', 'design', 'code', 'review', 'test', 'doc', 'research')
 const withId = s.object({ id })
@@ -66,6 +68,12 @@ const stringMap: Schema<unknown> = { parse: v => v }
 export function createHandlers(studio: Studio, desktop: Desktop) {
   const { projects, files, conversations, engine, checkpoints, memory, agents, providers, indexer, processes, terminals, settings, obsidian, permissions, attachments, skills, mcp } = studio
   const root = (projectId: string) => projects.get(projectId).path
+  const skillList = async (projectId: string | null) => skills.list(projectId && root(projectId), Object.values(await providers.plugins()).flat())
+  const skillOf = async (ref: { projectId: string | null; id: string }) => {
+    const found = (await skillList(ref.projectId)).find(k => k.id === ref.id)
+    if (!found) throw new Error('Bu skill artık yok.')
+    return found
+  }
   const opened = (projectId: string | null) => (projectId ? projects.get(projectId) : null)
 
   return {
@@ -247,7 +255,18 @@ export function createHandlers(studio: Studio, desktop: Desktop) {
     }),
     'teams.remove': h(withId, i => agents.removeTeam(i.id)),
 
-    'skills.list': h(s.object({ projectId: s.nullable(id) }), async i => skills.list(i.projectId && root(i.projectId), Object.values(await providers.plugins()).flat())),
+    'skills.list': h(s.object({ projectId: s.nullable(id) }), i => skillList(i.projectId)),
+    'skills.read': h(skillRef, async i => clip(skills.text(await skillOf(i)), 60_000)),
+    'skills.addFolder': h(s.none(), async () => {
+      const folder = await desktop.pickFolder('Skill klasörünü seç')
+      return folder ? skills.add(folder) : []
+    }),
+    'skills.find': h(s.object({ url: s.string(500, 1) }), i => findSkills(i.url)),
+    'skills.addGithub': h(s.object({ url: s.string(500, 1), path: s.string(500, 1), name: s.string(100, 1) }), i => skills.addFromGithub(i.url, i.path, i.name)),
+    'skills.remove': h(skillRef, async i => {
+      skills.remove(await skillOf(i))
+      settings.set('skills.auto', settings.get('skills.auto').filter(x => x !== i.id))
+    }),
 
     'mcp.list': h(s.object({ projectId: s.nullable(id) }), i => mcp.list(opened(i.projectId))),
     'mcp.mode': h(s.object({ projectId: s.nullable(id), id: s.string(300, 1), mode: s.oneOf('off', 'ask', 'read') }), i => mcp.setMode(opened(i.projectId), i.id, i.mode)),

@@ -39,7 +39,7 @@ test('"/" ile seçilen skill gösterilir ve göreve gider', async () => {
   await page.locator('.events', { hasText: 'Skill verildi' }).waitFor()
 })
 
-test('kendiliğinden kullanım ayardan açılır, kapatılınca gitmez', async () => {
+test('kendiliğinden kullanım Eklentiler ekranından açılır, kapatılınca gitmez', async () => {
   const { page } = t
   const send = async (text: string) => {
     const count = calls(t).length
@@ -49,8 +49,7 @@ test('kendiliğinden kullanım ayardan açılır, kapatılınca gitmez', async (
     return calls(t).at(-1)!.prompt
   }
   const flip = async (on: boolean) => {
-    await page.keyboard.press('Control+,')
-    await page.getByRole('navigation', { name: 'Ayar bölümleri' }).getByRole('button', { name: "Skill'ler", exact: true }).click()
+    await page.getByRole('button', { name: 'Eklentiler', exact: true }).click()
     await page.getByText('Yalnız / ile').waitFor()
     await page.getByLabel('Skill ara').fill('proje-')
     const toggle = page.getByRole('switch', { name: 'proje-kurali: kendiliğinden kullanılsın' })

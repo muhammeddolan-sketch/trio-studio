@@ -24,8 +24,10 @@ export const emptyDraft: Draft = { text: '', files: [], excluded: [], attachment
 
 export type SettingsPage =
   | 'accounts'
-  | 'general' | 'appearance' | 'providers' | 'agents' | 'teams' | 'quota' | 'memory' | 'index' | 'permissions' | 'skills' | 'mcp' | 'tasks' | 'editor' | 'terminal' | 'obsidian' | 'shortcuts' | 'notifications' | 'storage' | 'about'
+  | 'general' | 'appearance' | 'providers' | 'agents' | 'teams' | 'quota' | 'memory' | 'index' | 'permissions' | 'tasks' | 'editor' | 'terminal' | 'obsidian' | 'shortcuts' | 'notifications' | 'storage' | 'about'
+export type ExtensionsTab = 'skills' | 'plugins' | 'mcp'
 export type View =
+  | { kind: 'extensions'; tab: ExtensionsTab }
   | { kind: 'settings'; page: SettingsPage } | { kind: 'palette'; mode: 'commands' | 'files' } | { kind: 'projects' } | { kind: 'project' }
   | { kind: 'change'; checkpointId: string; fileId?: number } | { kind: 'git' } | { kind: 'vault' } | { kind: 'changelog' } | null
 export type Page = 'left' | 'main' | 'right' | 'bottom'

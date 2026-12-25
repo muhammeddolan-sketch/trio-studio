@@ -330,7 +330,7 @@ export interface Skill {
   dir: string
   name: string
   description: string
-  source: 'claude' | 'agents' | 'codex' | 'gemini' | 'project' | 'plugin'
+  source: 'claude' | 'agents' | 'codex' | 'gemini' | 'trio' | 'project' | 'plugin'
   /** Yazarı, modelin kendiliğinden seçmesini kapatmış. */
   manual: boolean
 }

@@ -12,6 +12,7 @@ import { Preview } from '../features/preview/Preview.tsx'
 import { ProjectDialog, ProjectsDialog, Welcome } from '../features/projects/Projects.tsx'
 import { RightPanel } from '../features/right/RightPanel.tsx'
 import { VaultDialog } from '../features/right/VaultNotes.tsx'
+import { ExtensionsDialog } from '../features/extensions/ExtensionsDialog.tsx'
 import { SettingsDialog } from '../features/settings/SettingsDialog.tsx'
 import { Sidebar } from '../features/sidebar/Sidebar.tsx'
 import { useWindow } from '../hooks/use.ts'
@@ -143,6 +144,7 @@ export function Shell() {
 function Views() {
   const view = app.use(s => s.view)
   switch (view?.kind) {
+    case 'extensions': return <ExtensionsDialog tab={view.tab} />
     case 'settings': return <SettingsDialog page={view.page} />
     case 'palette': return <Palette key={view.mode} mode={view.mode} />
     case 'projects': return <ProjectsDialog />

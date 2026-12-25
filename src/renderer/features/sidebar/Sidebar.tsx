@@ -34,6 +34,7 @@ function Tools() {
     {status?.repo && <button type="button" aria-label={`Git: ${status.branch ?? 'dal dışında'}, ${changed} değişiklik`} onClick={() => show({ kind: 'git' })}><Icon name="branch" size={14} /><span>{status.branch ?? 'dal dışında'}</span>
       {status.ahead > 0 && <small>↑{status.ahead}</small>}{status.behind > 0 && <small>↓{status.behind}</small>}{changed > 0 && <i className="badge">{changed}</i>}</button>}
     <button type="button" onClick={() => openPreview()}><Icon name="eye" size={14} /><span>Önizleme</span></button>
+    <button type="button" onClick={() => show({ kind: 'extensions', tab: 'skills' })}><Icon name="book" size={14} /><span>Eklentiler</span></button>
   </footer>
 }
 

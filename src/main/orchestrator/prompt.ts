@@ -17,8 +17,8 @@ export interface PromptInput {
   notes: string | null
   /** Kullanıcının bu görev için seçtiği skill. `dir` yoksa araç klasördeki öbür dosyaları açamaz. */
   skill: { name: string; text: string; dir: string | null; source: string } | null
-  /** Kendiliğinden kullanılabilecek skill'ler: yalnız ad, açıklama ve dosya yolu gider. */
-  skills: { name: string; description: string; file: string }[]
+  /** Kendiliğinden kullanılabilecek skill'ler: ad, açıklama ve dosya yolu gider. Dosya açamayan araca yol yerine metin gider. */
+  skills: { name: string; description: string; file: string | null; text?: string }[]
   /** Bu adımda çağrılabilen MCP sunucuları. */
   servers: Bridge['servers']
   /** Claude hesabından açılan bağlantılar; araç onları kendi listesinde görür. */
@@ -122,7 +122,7 @@ Bir maddeye başlarken tek satır "TRIO-ADIM: 1" gibi numarasını, hepsi gerçe
     section('Proje hafızası', p.memories.map(m => `- (${categoryNames[m.category]}) ${m.content}`).join('\n')),
     section('Notlardan', p.notes),
     section(`Seçilen skill: ${p.skill?.name}`, skill),
-    section("Hazır skill'ler", p.skills.length ? `İsteğe açıkça uyan varsa işe başlamadan dosyasını oku ve uygula; uymuyorsa hiçbirini açma.\n${p.skills.map(s => `- ${s.name}: ${clip(s.description, 500)} → ${s.file}`).join('\n')}` : null),
+    section("Hazır skill'ler", p.skills.length ? `İsteğe açıkça uyan varsa ${p.tools ? 'işe başlamadan dosyasını oku ve uygula; uymuyorsa hiçbirini açma' : 'yönergesini uygula; uymayanları yok say'}.\n${p.skills.map(s => `- ${s.name}: ${clip(s.description, 500)}${s.file ? ` → ${s.file}` : s.text === undefined ? ' (metni uzun olduğu için verilemedi)' : `\n<skill>\n${s.text}\n</skill>`}`).join('\n')}` : null),
     section('MCP sunucuları', mcp),
     section('Önceki konuşma', p.history.map(m => `${m.role === 'user' ? 'Kullanıcı' : m.agentName ?? 'Asistan'}: ${clip(m.content, 1500)}`).join('\n\n')),
     section('Önceki adımlar', p.previous.map(s => `### ${s.name}\n${clip(s.text, 6000)}`).join('\n\n')),

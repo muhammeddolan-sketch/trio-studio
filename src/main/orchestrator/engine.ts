@@ -725,7 +725,7 @@ export class Engine {
         agent: this.#d.agents.get(step.agentId), kind: step.kind, request: options.text, projectName: project.name, access, tools,
         rules: access === 'write' && settings.get('tasks.docs') ? 'Davranış veya kurulum değişirse ilgili proje belgelerini de güncelle.\n' + (rules ?? '') : rules,
         memories: settings.get('memory.enabled') ? memory.relevant(project.id, options.text, access === 'none' ? 3 : settings.get('memory.items')) : [],
-        notes: access === 'none' ? null : await this.#d.notes(project, options.text).catch(() => null), ...await this.#skills(run, cwd, tools && access !== 'none'), servers: mcp?.servers ?? [], connectors: mcp?.connectors.map(c => c.name) ?? [],
+        notes: access === 'none' ? null : await this.#d.notes(project, options.text).catch(() => null), ...await this.#skills(run, cwd, access !== 'none', tools), servers: mcp?.servers ?? [], connectors: mcp?.connectors.map(c => c.name) ?? [],
         called: mcp ? this.events(task.id).filter(e => e.type === 'tool' && e.data.action === 'mcp' && e.data.status === 'done').slice(-30).map(e => String(e.data.target)) : [],
         history: [...older, ...recent].filter(m => m.id !== reply.id), files: withContent,
         previous: run.task.steps.filter(s => s.status === 'succeeded' && s.stage < step.stage && s.text && !this.#dispatchStep(task, s.position)).map(s => ({ name: s.agentName, text: s.text })),
@@ -770,8 +770,9 @@ export class Engine {
   }
 
   /** Skill'ler çalışma klasörüne kopyalanır: araç asıl klasöre yazamaz, kopya farka girmez. */
-  async #skills(run: Run, cwd: string, readable: boolean) {
-    const auto = readable ? this.#d.settings.get('skills.auto') : []
+  async #skills(run: Run, cwd: string, project: boolean, tools: boolean) {
+    const readable = project && tools
+    const auto = project ? this.#d.settings.get('skills.auto') : []
     const { skill: name } = run.options
     if (!name && !auto.length) return { skill: null, skills: [] }
     const all = this.#d.skills.list(run.project.path, Object.values(await this.#d.providers.plugins()).flat())
@@ -785,9 +786,17 @@ export class Engine {
       run.copies.set(target, copy)
       return copy
     }))
+    // Dosya açamayan asistana metnin kendisi gider; sığmayanın yalnız adı kalır.
+    let left = 24_000
+    const give = (s: Skill) => {
+      const text = readable ? undefined : this.#d.skills.text(s)
+      if (text === undefined || text.length > left) return undefined
+      left -= text.length
+      return text
+    }
     return {
       skill: chosen ? { name: chosen.name, text: clip(this.#d.skills.text(chosen), 60_000), dir: readable ? at(chosen) : null, source: chosen.dir } : null,
-      skills: available.map(s => ({ name: s.name, description: s.description, file: `${at(s)}/SKILL.md` }))
+      skills: available.map(s => ({ name: s.name, description: s.description, file: readable ? `${at(s)}/SKILL.md` : null, text: give(s) }))
     }
   }
 

@@ -40,7 +40,7 @@ export async function studio(files: Record<string, string | Buffer> = {}, quota:
   const indexer = new Indexer({ dir: path.join(c.dir, 'dizin'), bus: c.bus, projects: c.projects, settings: c.settings, worker: new URL('../src/main/indexing/worker.ts', import.meta.url) })
   const processes = new Processes(c.bus)
   const home = path.join(c.dir, 'ev')
-  const skills = new Skills(home)
+  const skills = new Skills(home, path.join(c.dir, 'skiller'))
   const accountFile = path.join(c.dir, 'oturum.bin')
   // Uygulamadaki şifrelemenin yerine geçer: dosyada düz metin durmadığı görülebilsin.
   const accounts = () => new Accounts(accountFile, { encrypt: text => Buffer.from(Buffer.from(text).toString('base64')), decrypt: data => Buffer.from(String(data), 'base64').toString() })

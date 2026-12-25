@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Skill } from '../../shared/types/domain.ts'
+import { downloadSkill } from './github.ts'
 import { isSecret, resolveInside } from '../projects/safety.ts'
 
 const personal: [Skill['source'], string][] = [['claude', '.claude/skills'], ['agents', '.agents/skills'], ['codex', '.codex/skills'], ['gemini', '.gemini/skills']]
@@ -21,10 +22,11 @@ export function readHeader(text: string) {
   return values
 }
 
-/** Üç aracın skill klasörlerini ve eklentilerini okur. Hiçbirine yazmaz. */
+/** Üç aracın skill klasörlerini ve eklentilerini okur, hiçbirine yazmaz. Uygulamadan eklenenler Trio'nun kendi klasöründe durur. */
 export class Skills {
   readonly #home: string
-  constructor(home: string) { this.#home = home }
+  readonly #own: string
+  constructor(home: string, own: string) { this.#home = home; this.#own = own }
 
   /** Aynı adda ilk bulunan geçer. Kişisel klasörler öndedir: projedeki bir dosya onların yerine geçemez. */
   list(project: string | null, plugins: { name: string; dir: string }[] = []): Skill[] {
@@ -46,6 +48,7 @@ export class Skills {
     }
     // Hesapla eşitlenen skill'ler iki klasör daha içeride durur.
     for (const [source, dir] of personal) visit(path.join(this.#home, dir), source, 2)
+    visit(this.#own, 'trio', 0)
     if (project) for (const dir of inProject) visit(path.join(project, dir), 'project', 0)
     for (const plugin of plugins) visit(path.join(plugin.dir, 'skills'), 'plugin', 1, `${plugin.name}:`)
     return [...found.values()].sort((a, b) => a.name.localeCompare(b.name))
@@ -53,8 +56,35 @@ export class Skills {
 
   text(skill: Skill) { return fs.readFileSync(path.join(skill.dir, 'SKILL.md'), 'utf8').replace(header, '').trim() }
 
+  /** Klasörün kendisi bir skill veya skill'leri tutan klasör olabilir. Eklenen skill kapalı başlar. */
+  async add(folder: string) {
+    const is = (dir: string) => fs.existsSync(path.join(dir, 'SKILL.md'))
+    const inner = is(folder) ? [folder] : fs.readdirSync(folder, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => path.join(folder, e.name)).filter(is)
+    if (!inner.length) throw new Error('Bu klasörde SKILL.md yok.')
+    const names = inner.map(dir => path.basename(dir))
+    for (const name of names) this.#target(name)
+    for (const [i, dir] of inner.entries()) await this.copy({ dir }, this.#target(names[i]!))
+    return names
+  }
+  async addFromGithub(url: string, dir: string, name: string) {
+    const target = this.#target(name)
+    try { await downloadSkill(url, dir, target) } catch (error) { fs.rmSync(target, { recursive: true, force: true }); throw error }
+    return [name]
+  }
+  #target(name: string) {
+    if (!/^\w[\w.-]{0,63}$/.test(name)) throw new Error(`"${name}" skill adı olamaz. Klasör adında yalnız harf, rakam, nokta ve tire kullan.`)
+    const target = path.join(this.#own, name)
+    if (fs.existsSync(target)) throw new Error(`"${name}" zaten ekli.`)
+    return target
+  }
+  /** Yalnız uygulamadan eklenen silinir; araçların klasörlerine dokunulmaz. */
+  remove(skill: Skill) {
+    if (skill.source !== 'trio') throw new Error('Bu skill Trio\'dan eklenmemiş. Kurulduğu araçtan kaldır.')
+    fs.rmSync(skill.dir, { recursive: true, force: true })
+  }
+
   /** Klasörü çalışma kopyasına taşır. Bağlantılar, gizli ve çok büyük dosyalar alınmaz. */
-  async copy(skill: Skill, target: string) {
+  async copy(skill: Pick<Skill, 'dir'>, target: string) {
     const root = fs.realpathSync(skill.dir)
     await fs.promises.cp(root, target, {
       recursive: true,

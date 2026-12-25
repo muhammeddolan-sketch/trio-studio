@@ -20,11 +20,11 @@ const define = (extra: string[] = []) => {
 const delivered = (text: string) => until(() => summaries(t).some(p => p.includes(text)))
 const shot = (name: string) => process.env.TRIO_SHOTS ? t.page.screenshot({ path: path.join(process.env.TRIO_SHOTS, `mcp-${name}.png`) }) : null
 const openPage = async () => {
-  await t.page.keyboard.press('Control+,')
-  await t.page.getByRole('navigation', { name: 'Ayar bölümleri' }).getByRole('button', { name: 'MCP sunucuları', exact: true }).click()
+  await t.page.getByRole('button', { name: 'Eklentiler', exact: true }).click()
+  await t.page.getByRole('tab', { name: 'Bağlantılar' }).click()
   await row('yanki').waitFor()
 }
-const row = (name: string) => t.page.locator('.settings .setting', { hasText: name }).first()
+const row = (name: string) => t.page.locator('.extensions .setting', { hasText: name }).first()
 const choose = async (name: string, mode: string) => {
   await row(name).getByRole('button', { name: new RegExp(`^${name}:`) }).click()
   await t.page.getByRole('menuitemradio', { name: new RegExp(`^${mode}`) }).click()
@@ -138,11 +138,19 @@ test('eklentinin skill\'i ve sunucusu "yeniden tara"dan sonra görünür', async
   fs.writeFileSync(path.join(dir, 'skills/dugme/SKILL.md'), '---\ndescription: Düğme kuralları\n---\nEKLENTİ YÖNERGESİ')
   fs.writeFileSync(path.join(dir, '.mcp.json'), JSON.stringify({ depo: { command: 'yok-boyle-program' } }))
   fs.writeFileSync(path.join(t.dir, 'durum.json'), JSON.stringify({ plugins: { claude: [{ id: 'ofis@pazar', enabled: true, installPath: dir }] } }))
-  await openPage()
+  await t.page.keyboard.press('Control+,')
   await t.page.getByRole('navigation', { name: 'Ayar bölümleri' }).getByRole('button', { name: 'Sağlayıcılar ve modeller', exact: true }).click()
   await t.page.getByRole('button', { name: 'Yeniden tara' }).click()
-  await t.page.getByRole('navigation', { name: 'Ayar bölümleri' }).getByRole('button', { name: 'MCP sunucuları', exact: true }).click()
+  await t.page.keyboard.press('Escape')
+  await openPage()
   await row('ofis:depo').waitFor()
+  await t.page.getByRole('tab', { name: 'Eklentiler' }).click()
+  const plugin = t.page.getByRole('switch', { name: 'ofis eklentisi' })
+  await t.page.locator('.extensions .setting', { hasText: '1 skill, 1 bağlantı' }).waitFor()
+  for (const on of [true, false]) {
+    await plugin.click()
+    await until(async () => await plugin.getAttribute('aria-checked') === String(on) && await plugin.isEnabled())
+  }
   await t.page.keyboard.press('Escape')
   const input = t.page.getByLabel('Mesaj', { exact: true })
   await input.pressSequentially('/ofis')
