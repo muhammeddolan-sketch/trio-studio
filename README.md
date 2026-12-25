@@ -13,6 +13,8 @@ The interface, code comments and internal docs are in Turkish. Names in the code
 - **Picks one tool per request.** Routing uses local rules, so it costs no quota. Write `@Claude`, `@Codex` or `@Antigravity` to choose yourself, or `@ekip` to run a team.
 - **Keeps tools out of your project folder.** They work on a copy that leaves out `.env` and other secret files. Trio takes the diff, checks your permission settings and writes the change. You can undo a whole task, one file, or one part of a file.
 - **Asks before running commands in your project.** A tool can only request a command. Checks such as tests run by themselves only if you approved them for that earlier.
+- **Uses your skills and MCP servers in all three tools.** Trio lists the ones set up in Claude Code, Codex and Antigravity, including those from Claude Code and Antigravity plugins. Pick a skill with `/name`, or let Claude and Codex choose from the ones you switch on. Trio asks before each MCP call.
+- **Uses the services connected to your Claude account,** such as Gmail, Google Drive or Slack. Only Claude can call them, so a request that names one goes to Claude.
 - **Shows how much of your limits is left.** When a limit runs low, Trio moves to a cheaper model or another tool and tells you. You set the thresholds.
 - **Runs tasks in parallel.** It also keeps a memory for each project, finds the files related to a request, and has a terminal.
 
@@ -42,14 +44,15 @@ Trio looks for each tool in its default install folder and in `PATH`. If one sho
 
 ## Before you use it
 
-- **It uses your own accounts.** Trio runs the official, unmodified command-line tools with the sign-in you already have. It does not read sign-in files or tokens. API keys in your environment are passed to the tools only if you turn that on in Settings.
+- **It uses your own accounts.** Trio runs the official, unmodified command-line tools with the sign-in you already have. It does not read their sign-in files or tokens. API keys in your environment are passed to the tools only if you turn that on in Settings. An MCP server you switch on gets the keys in its own definition. If it needs a browser sign-in, Trio keeps that sign-in encrypted on your computer.
 - **Your code goes to the providers.** Your request and the project files used for it are sent to that tool's provider, as they are when you use the tool directly.
+- **MCP calls cannot be undone.** Undo covers project files only; a sent email stays sent. Every server and account service starts switched off. If you let read-only calls run without asking, Trio relies on what the server says about its own tools.
 - **Check the terms of each tool:** [Claude Code](https://code.claude.com/docs/en/legal-and-compliance), [Codex](https://help.openai.com/en/articles/11369540), [Antigravity](https://antigravity.google/terms). Section 6 of Google's terms allows headless use and third-party interfaces, but not using Antigravity as a raw model proxy. Trio runs it headless with its own tools switched off, so read that section and decide for yourself.
 - **Codex can read outside the copy.** In our tests its sandbox could not write outside the copy or read `.ssh` and `.gitconfig`. It could read other files, including parts of `C:\Users` and folders on `D:\`.
 
 ## Status
 
-Version 0.4.0, a personal project. The automated tests drive the real app, but the tool replies in them are simulated. With the real tools, only one small edit each has been tried so far. Teams, long tasks and running out of quota have not.
+Version 0.5.0, a personal project. The automated tests drive the real app, but the tool replies in them are simulated. A smaller set runs the real tools against a simulated model. It checks skills and MCP calls, and that hooks and servers inside a project do not start by themselves. With the real models, only one small edit each has been tried so far. Teams, long tasks, running out of quota and calls to an account service such as Gmail have not.
 
 Not built yet: Git, code editor, web preview and Obsidian screens, an installer, code signing. macOS and Linux are untested.
 
@@ -66,6 +69,7 @@ Fork it and change whatever you like. These files are in Turkish and work for co
 |---|---|
 | `npm run check` | Type check and core tests |
 | `npm run test:e2e` | Drives the built app with simulated tools |
+| `npm run test:cli` | Runs the installed tools against a simulated model. Uses no quota |
 | `npm run test:live` | One small real task per tool. Uses your quota |
 
 ## License

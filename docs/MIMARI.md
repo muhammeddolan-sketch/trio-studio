@@ -9,6 +9,8 @@ renderer (React)  ──IPC (tipli, doğrulanan)──  main
                                                 ├─ agents        uzman ve ekip
                                                 ├─ orchestrator  yönlendirme, bağlam, çalışma kopyası, kuyruk
                                                 ├─ providers     claude, codex, antigravity uyarlayıcıları, kota
+                                                ├─ skills        üç aracın ve eklentilerin skill'leri, yalnız okunur
+                                                ├─ mcp           MCP geçidi, sunucu bağlantıları, oturumlar
                                                 ├─ permissions   tek izin kapısı, onaylar
                                                 ├─ checkpoints   geri dönüş noktaları
                                                 └─ integrations  obsidian, git, terminal
@@ -40,9 +42,25 @@ Bedeli: araçların kendi oturum sürekliliği kullanılmaz, bağlamı uygulama 
 - Codex'te `--ignore-user-config` tek başına yetmedi: hesap bağlantıları (Gmail, GitHub…) ve kullanıcının skill listesi yine isteğe girdi (2026-12-24). İkisi de ayrıca kapatılır.
 - Codex dosyayı yalnızca kabuk komutuyla okur. İstem salt okunur komutu yasaklarsa hiçbir işi yapamaz.
 
+## MCP neden geçitten geçer
+
+| Desen | Artısı | Eksisi | Karar |
+|---|---|---|---|
+| Her araç kendi sunucusuna bağlansın | En az kod | Üç ayrı izin sistemi; Codex çalışırken soramaz; bir araçta tanımlı sunucuyu öbürü görmez | Hayır |
+| Sunucuya Trio bağlanır, araçlar Trio'nun yerel geçidine | Tek izin kapısı, tek kayıt, her sunucu üç araçta da çalışır | Oturumu Trio açmak zorunda; Trio'yu tanımayan hizmet (Google, Slack, HubSpot) açılamaz | **Seçildi** |
+| Claude hesabındaki bağlantılar | Google ve Slack de çalışır, oturum hesapta durur | Yalnız Claude çağırabilir | Geçide ek olarak |
+
+- Tanımlar araçların kendi ayarından okunur, hiçbirine yazılmaz. Hepsi kapalı başlar. Açıldıktan sonra tanımı değişen sunucu yeniden onay ister.
+- Geçit yalnız bu bilgisayardan ve o adım için üretilen anahtarla açılır. Kullanıcının kararı beklenirken adımın süresi işlemez.
+- Hesap bağlantısını Claude kendisi çağırır, önce Trio'ya sorar (`can_use_tool`). Trio yalnız kaynağı hesap olan ve ayarlardan açılmış bağlantıya izin verir; kalan adresler `allowedMcpServers` ile hiç bağlanmaz.
+- Claude, MCP araçlarının tanımını gerektikçe yükler. Üç bağlantıda istek başına yük 45.700 token'dan 700'e indi (2026-12-25). Codex ve Antigravity'de tanımlar her istekte gider.
+- Antigravity modele araçların yalnız adını gösterir; girdi şemaları isteme yazılır.
+- Eklentilerden yalnız skill ve MCP sunucusu alınır. Kancaları, komutları ve ajanları çalıştırılmaz. Codex eklentileri kendi çalışma ortamına bağlı olduğu için alınmaz.
+- ChatGPT hesabındaki bağlantılar kapalıdır: Codex çalışırken izin soramaz.
+
 ## En zayıf halka: araçların çıktı biçimi
 
-Üç araç da kendini sık günceller ve biçim sözleşmesi vermez. Bir güncelleme uygulamayı bir gecede susturabilir. Önlem: her araç tek bir uyarlayıcı dosyasında (`src/main/providers/`); ayrıştırıcı bilmediği olayı atlar; gerçek çıktılardan alınmış kayıtlarla sınanır (`tests/fixtures`); canlı sınama tek komut (`npm run test:live`).
+Üç araç da kendini sık günceller ve biçim sözleşmesi vermez. Bir güncelleme uygulamayı bir gecede susturabilir. Önlem: her araç tek bir uyarlayıcı dosyasında (`src/main/providers/`); ayrıştırıcı bilmediği olayı atlar; gerçek çıktılardan alınmış kayıtlarla sınanır (`tests/fixtures`); kurulu araçlar sahte modelle kota harcamadan sınanır (`npm run test:cli`); canlı sınama tek komut (`npm run test:live`).
 
 ## Teknoloji
 

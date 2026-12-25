@@ -16,6 +16,7 @@ Claude Code, Codex ve Antigravity'yi tek Windows uygulamasında birleştirir. Ar
 - Noktalı virgül yok, tek tırnak, 2 boşluk. TypeScript yalnız silinebilir sözdizimi (enum, namespace yok), içe aktarmalar `.ts` uzantılı.
 - Proje dosyasına yazan tek yer `checkpoints/`. Yol denetimi `projects/safety.ts`. İzin kararı `permissions/`.
 - Renderer'a güvenme: her IPC girdisi `ipc/` içinde doğrulanır.
+- Araç, MCP sunucusuna doğrudan bağlanmaz: her çağrı `mcp/` geçidinden ve izin kapısından geçer. Hesap bağlantıları Claude'da aynı kapıya sorar.
 - Model çıktısı komut değildir. Komut yalnızca kullanıcı onayıyla çalışır.
 - Sağlayıcı çıktısını yalnızca `providers/<ad>.ts` bilir.
 - Gerçek bir Obsidian kasasına test yazmaz; testler geçici kasa kurar.

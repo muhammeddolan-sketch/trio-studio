@@ -51,6 +51,11 @@ describe('Claude hesabındaki bağlantılar (araç ve hesap yanıtları sahte)',
     assert.deepEqual(setting(args), { allowedMcpServers: [{ serverUrl: gmail.url }] }, 'yalnız açılan bağlantının adresi verilir')
     assert.ok(!args.includes('--strict-mcp-config') && !args.includes('dontAsk'))
     assert.match(prompt, /## MCP sunucuları\nBağlı: Gmail\./)
+    const again = s.send('a.js dosyasını yeniden açıkla [hesap:Gmail/gonder:{}]', { provider: 'claude' })
+    await s.asked()
+    s.engine.cancel(again.id)
+    assert.equal((await s.wait(again.id)).status, 'cancelled')
+    assert.deepEqual(s.permissions.pending(), [], 'iptal edilen görevin sorusu ekranda kalmaz')
   })
 
   it('reddedilen çağrı çalışmaz, "bu görevde sorma" yalnız o araca geçer', async () => {

@@ -19,7 +19,16 @@
 - [x] 5 ölçek × 8 pencere boyutu görsel kontrolü
 - [x] `scripts/package.mjs` ve paketleme (`release/`)
 
-## v0.5 – v0.9
+## Skill ve MCP (0.5.0)
+- [x] Üç aracın ve eklentilerin skill'leri: `/ad` ile seçim, Claude ve Codex için kendiliğinden kullanım
+- [x] MCP geçidi: üç araçta da çalışır, her çağrı onaydan geçer
+- [x] Oturum isteyen adresli sunucu: tarayıcıdan açma, şifreli saklama, yenileme (sahte hizmetle)
+- [x] Claude hesabındaki bağlantılar Claude adımlarında (hesaptan liste gerçek, çağrılar sahte)
+- [ ] Gerçek modelle gerçek bir bağlantıyı çağırma (kota harcar)
+- [ ] Gerçek bir hizmette tarayıcıdan oturum açma
+- [ ] ElevenLabs ve Shopify oturumu: Trio'yu tanıtan bir sayfanın yayımlanmasını ister
+
+## v0.5 – v0.9 aşamaları
 v0.8 ve v0.9 ekranları eksik:
 - [x] v0.5 hafıza ve dosya seçimi çekirdeği · [x] ekranı
 - [x] v0.6 uzman, ekip, kota politikası çekirdeği · [x] ekranı
