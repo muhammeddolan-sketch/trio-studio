@@ -40,6 +40,11 @@
 - [x] Gerçek modelle iki dakikadan uzun görev (0.7.2): Codex 135 sn, komut onayından sonra kendisi devam etti
 - [ ] Hesabın limitinin gerçekten dolması
 
+## 0.8.2
+- [x] Yok sayılan adı taşıyan dosya (git çalışma klasöründeki `.git`) silinmiş sanılıp projeden silinmez (`workspace.ts`)
+- [x] "Sen başlat", "çalıştır" gibi istekler iş sayılır (`router.ts`); tam izinde sohbet ve araştırma adımı da komut ister, sonucu görüp yanıtlar (benzetilmiş araçlarla)
+- [ ] Arayüz testleri, kurulum dosyası, GitHub sürümü
+
 ## 0.8.1
 - [x] Tam izinde Obsidian'a karar ve görev sonucu sorulmadan yazılır (`permissions.ts`, `obsidian.ts`; geçici kasada)
 - [x] Fare yakalaması başlamadan kesilirse panel bırakılan fareyi izlemez (`Shell.tsx`); arayüz testleri gerçek fareden ve üst üste binen pencerelerden etkilenmez (`tests/e2e/app.ts`)

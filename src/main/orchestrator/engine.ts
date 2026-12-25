@@ -1089,12 +1089,13 @@ export class Engine {
   #continueAfterCommand(task: Task, problem: string) {
     const options = this.#options(task.id)
     const coder = task.steps.findLast(s => task.route.write ? ['code', 'test', 'doc'].includes(s.kind) : s.kind === 'plan')
+      ?? task.steps.findLast(s => !task.route.write && ['chat', 'research'].includes(s.kind) && !this.#dispatchStep(task, s.position))
     const rounds = options.commandRounds ?? 0
     if (!coder || rounds >= this.#d.settings.get('tasks.commandRounds')) return false
     const last = task.steps.at(-1)!
     this.#d.db.tx(() => {
       this.#setOptions(task.id, { commandRounds: rounds + 1, commandStart: task.steps.length, commandCursor: 0, problem, kept: false, verifyLater: false })
-      this.#addStep(task.id, last.position + 1, last.stage + 1, task.route.write ? 'code' : 'plan', coder.agentId)
+      this.#addStep(task.id, last.position + 1, last.stage + 1, task.route.write ? 'code' : coder.kind, coder.agentId)
       this.#set(task.id, { status: 'queued', note: 'Komut sonucu değerlendirilecek' })
     })
     this.#schedule()
@@ -1138,7 +1139,7 @@ export class Engine {
     const options = this.#options(id)
     const commands = this.#requestedCommands(task, options)
     const cursor = options.commandCursor ?? 0
-    const follow = (task.route.write || task.steps.some(s => s.kind === 'plan')) && settings.get('tasks.commandRounds') > 0
+    const follow = (task.route.write || project.settings.autonomy === 'full' || task.steps.some(s => s.kind === 'plan')) && settings.get('tasks.commandRounds') > 0
     if (result && cursor >= commands.length && this.#continueAfterCommand(task, result)) return
     for (const [index, { command, reason }] of commands.entries()) {
       if (stopCommands || index < cursor) continue

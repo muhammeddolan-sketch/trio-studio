@@ -48,6 +48,24 @@ describe('tam izin (sahte araçlarla)', { concurrency: 4 }, () => {
     assert.match(s.calls().at(-1)!.prompt, /tam izin verdi/)
   })
 
+  it('tam izinde sohbet sayılan istek de komutu çalıştırıp sonucuyla yanıtlar; izinsizken komut istemez', async () => {
+    const s = await ready()
+    const text = 'hadi bakalım ölçüm sende [istek:echo olcum]'
+    await s.wait(s.send('hadi bakalım ölçüm sende', { provider: 'codex' }).id)
+    assert.doesNotMatch(s.calls().at(-1)!.prompt, /trio-istek/)
+    await s.setAutonomy('full')
+    const { id } = s.send(text, { provider: 'codex' })
+    const task = await s.wait(id, 'succeeded', 'failed', 'approval')
+    assert.deepEqual([task.status, task.route.write], ['succeeded', false], task.error ?? '')
+    assert.deepEqual(s.processes.list(s.project.id).map(p => p.command), ['echo olcum'], 'bir kez çalışır')
+    assert.ok(!s.engine.events(id).some(e => e.type === 'approval'))
+    assert.equal(task.steps.length, 2, 'komut sonucu asistana döner')
+    const { prompt } = s.calls().at(-1)!
+    assert.match(prompt, /trio-istek/)
+    assert.match(prompt, /echo olcum/)
+    assert.doesNotMatch(prompt, /Kullanıcının kendisinin çalıştıracağı/)
+  })
+
   it('izin verilince bekleyen dosya değişikliği yazılır', async () => {
     const s = await ready()
     await s.setAutonomy('ask')

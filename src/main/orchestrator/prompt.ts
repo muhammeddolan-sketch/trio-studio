@@ -73,10 +73,12 @@ dosyada bir kez geçen, birebir aynı satırlar
 yerine gelecek satırlar
 @@trio son
 Yeni dosya için "@@trio dosya yol" ile tam içeriği yaz ve "@@trio son" ile bitir. Silmek için tek satır: "@@trio sil yol".` : ''}`
-  const requests = write || p.kind === 'plan' ? `Paket kurmak, test, derleme veya projeyi etkileyen başka bir komut gerekiyorsa kendin çalıştırma. Uygulama proje iznini denetler. Komutu Windows cmd biçiminde şu blokla iste:
+  // Tam izinde soru sayılan istek de iş yaptırabilir; yoksa komut kullanıcıya geri yazdırılır.
+  const acts = !!p.fullAccess && (p.kind === 'chat' || p.kind === 'research')
+  const requests = write || p.kind === 'plan' || acts ? `Paket kurmak, test, derleme veya projeyi etkileyen başka bir komut gerekiyorsa kendin çalıştırma. Uygulama proje iznini denetler. Komutu Windows cmd biçiminde şu blokla iste:
 \`\`\`trio-istek
 {"komut":"npm install ornek","neden":"kısa gerekçe"}
-\`\`\`${p.fullAccess ? '\nKullanıcı bu projeye tam izin verdi: onay isteme, komutu kullanıcıya yazdırma, bu blokla iste. Uygulama sormadan çalıştırıp sonucu sana döndürür.' : ''}
+\`\`\`${p.fullAccess ? '\nKullanıcı bu projeye tam izin verdi: onay isteme, komutu kullanıcıya yazdırma, bu blokla iste. Uygulama sormadan çalıştırıp sonucu sana döndürür.' : ''}${acts ? '\nBunu yalnız kullanıcı bir şeyin çalıştırılmasını, açılmasını veya yapılmasını istediyse yap; yalnız bilgi istiyorsa komut isteme.' : ''}
 Projede kalıcı olarak bilinmesi gereken yeni bir karar veya çözüm çıktıysa (çoğu görevde çıkmaz) ekle:
 \`\`\`trio-hafiza
 {"tur":"karar","metin":"tek cümle"}

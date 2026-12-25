@@ -1,5 +1,10 @@
 /** Yeni sürüm en üste eklenir; ilk kayıt package.json sürümüyle aynı olmalı (tests/unit/changelog.test.ts). */
 export const releases: { version: string; date: string; items: string[] }[] = [
+  { version: '0.8.2', date: '25 Aralık 2026', items: [
+    'Git çalışma klasörlerindeki .git dosyası artık yanlışlıkla silinmiyor.',
+    '"Sen başlat", "çalıştır", "kapat" gibi istekler iş sayılıyor; asistan komutu sana yazdırmak yerine kendisi istiyor.',
+    'Tam izin verdiğin projede sohbette istediğin komut da sormadan çalışıyor ve sonucuna göre yanıt geliyor.'
+  ] },
   { version: '0.8.1', date: '25 Aralık 2026', items: [
     'Komut ve MCP onay kartında "Tam izin ver" düğmesi. Aynı seçim Ayarlar → Yetkiler\'de de var.',
     'Tam izin verince o projede bekleyen komut, dosya ve seçenek soruları kendiliğinden sonuçlanır.',
