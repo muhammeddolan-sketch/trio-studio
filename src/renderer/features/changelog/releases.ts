@@ -1,5 +1,10 @@
 /** Yeni sürüm en üste eklenir; ilk kayıt package.json sürümüyle aynı olmalı (tests/unit/changelog.test.ts). */
 export const releases: { version: string; date: string; items: string[] }[] = [
+  { version: '0.8.4', date: '26 Aralık 2026', items: [
+    'Büyük projelerde bilgisayarı yoran tarama ve kopyalama hafifletildi: proje içindeki PostgreSQL veri klasörleri artık taranmıyor ve kopyalanmıyor.',
+    'Taraması uzun süren projede dosyalar sürekli değişse de Trio taramalar arasında ara veriyor.',
+    'Asistanlar ile derleme ve test komutları düşük öncelikte çalışıyor; o sırada başka işler daha az etkilenir.'
+  ] },
   { version: '0.8.3', date: '26 Aralık 2026', items: [
     'Yeni Eklentiler ekranı: skill\'ler, eklentiler ve bağlantılar tek yerde. "Yeni sohbet"in altından açılır; Ayarlar\'daki sayfalar buraya taşındı.',
     'Klasörden veya herkese açık GitHub deposundan skill ekleyebilirsin. Eklenen skill kapalı başlar, metnini uygulamada okursun.',

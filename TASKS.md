@@ -40,6 +40,10 @@
 - [x] Gerçek modelle iki dakikadan uzun görev (0.7.2): Codex 135 sn, komut onayından sonra kendisi devam etti
 - [ ] Hesabın limitinin gerçekten dolması
 
+## 0.8.4
+- [x] PostgreSQL verisi taranmaz ve kopyalanmaz, uzun taramadan sonra izleyici dinlenir, araçlar düşük öncelikte (`walk.ts`, `indexer.ts`, `process.ts`)
+- [ ] Arayüz testleri: kullanıcı isteğiyle çalıştırılmadan yayımlandı
+
 ## 0.8.3
 - [x] Skill'ler, eklentiler ve bağlantılar tek ekranda (`features/extensions`); Ayarlar'dan taşındı
 - [x] Klasörden ve GitHub'dan skill ekleme, metnini okuma, silme (`skills/github.ts`; GitHub yanıtları benzetilmiş)
