@@ -33,6 +33,8 @@ export async function walk(root: string, options: { excludes?: string[]; signal?
     const items = await fs.readdir(path.join(root, dir), { withFileTypes: true }).catch(() => [])
     // Derleyicinin kendi önbellek işareti: adı `target` olmayan Rust çıktısı da böyle tanınır.
     if (dir && items.some(i => i.name === 'CACHEDIR.TAG')) return
+    // PostgreSQL veri klasörü: binlerce ikili dosya, sunucu çalışırken durmadan değişir.
+    if (items.some(i => i.name === 'PG_VERSION')) return
     // Test ve ölçüm araçlarının bıraktığı Chromium tarayıcı profili: binlerce dosya ve oturum anahtarı taşır.
     if (dir && ['Local State', 'Default'].every(name => items.some(i => i.name === name))) return
     if (items.some(i => i.name === '.gitignore' && i.isFile())) {

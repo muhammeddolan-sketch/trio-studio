@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { antigravityDecoder, parseAntigravityUsage } from '../../src/main/providers/antigravity.ts'
@@ -8,7 +9,8 @@ import { codexDecoder, innerCommand, parseCodexLimits, readCodexConfig } from '.
 import { classify, cleanEnv, runProcess } from '../../src/main/providers/process.ts'
 import { Providers } from '../../src/main/providers/registry.ts'
 import type { Decoder, RunEvent } from '../../src/main/providers/types.ts'
-import { core } from '../helpers.ts'
+import { Processes } from '../../src/main/services/processes.ts'
+import { core, writeFiles } from '../helpers.ts'
 
 function replay(name: string, make: (cwd: string, emit: (e: RunEvent) => void) => Decoder) {
   const events: RunEvent[] = []
@@ -82,6 +84,18 @@ test('süreç: iptal, süre aşımı ve olmayan araç', async () => {
   assert.throws(() => process.kill(child, 0), 'alt süreç de kapanmalı')
   await assert.rejects(runProcess(node, ['-e', 'setTimeout(()=>{},9000)'], { timeoutMs: 200 }), { code: 'timeout' })
   await assert.rejects(runProcess({ file: 'C:\\yok\\arac.exe', prefix: [] }, [], { timeoutMs: 1000 }), { code: 'missing' })
+})
+
+test('araçlar ve komutlar, başlattıkları süreçlerle birlikte düşük öncelikte çalışır', async () => {
+  const low = os.constants.priority.PRIORITY_BELOW_NORMAL
+  const show = 'console.log(require("os").getPriority())'
+  const nested = `setTimeout(()=>{${show};require("child_process").spawnSync(process.execPath,["-e",${JSON.stringify(show)}],{stdio:"inherit"})},200)`
+  const tool = await runProcess({ file: process.execPath, prefix: [] }, ['-e', nested], { timeoutMs: 20_000 })
+  assert.deepEqual(tool.stdout.trim().split(/\s+/).map(Number), [low, low])
+  const t = core()
+  writeFiles(t.root, { 'x.cjs': nested })
+  const command = await new Processes(t.bus).run({ projectId: 'p', taskId: null, command: 'node x.cjs', cwd: t.root }).done
+  assert.deepEqual(command.output.trim().split(/\s+/).map(Number), [low, low])
 })
 
 test('bilinen yerde olmayan araç PATH üzerinden bulunur', () => {

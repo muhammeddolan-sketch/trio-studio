@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { extractImports, extractSymbols } from '../../src/main/indexing/extract.ts'
+import { Indexer } from '../../src/main/indexing/indexer.ts'
 import { IndexStore, sections } from '../../src/main/indexing/store.ts'
 import { applyBlock, parseFileBlocks, parseRequests, parseVerdict } from '../../src/main/orchestrator/protocol.ts'
 import { Workspaces } from '../../src/main/orchestrator/workspace.ts'
@@ -151,6 +153,33 @@ test('dosya sayısı sınırsızdır, işaretli derleme önbelleği gezilmez', a
   const { entries } = await walk(dir)
   assert.equal(entries.length, 20_051)
   assert.ok(!entries.some(e => /^(hedef|tmp)\//.test(e.path)), 'tarayıcı profili de gezilmez')
+})
+
+test('PostgreSQL veri klasörü proje dosyası sayılmaz', async () => {
+  const dir = tempDir()
+  writeFiles(dir, { 'kod.js': '', 'olcum/pg/PG_VERSION': '17', 'olcum/pg/base/1/1259': 'x', 'olcum/pg/pg_wal/000000010000000000000001': 'x', 'olcum/not.md': '' })
+  assert.deepEqual((await walk(dir)).entries.map(e => e.path), ['kod.js', 'olcum/not.md'])
+})
+
+test('taraması uzun süren projede ardı ardına değişiklik taramayı sürekli çalıştırmaz', async () => {
+  const s = await studio({ 'a.ts': '' })
+  const worker = path.join(s.dir, 'yavas.mjs')
+  fs.writeFileSync(worker, "import { parentPort } from 'node:worker_threads'\nparentPort.on('message', m => setTimeout(() => parentPort.postMessage({ id: m.id, result: { files: 1, indexed: 1, changed: 0 } }), 300))")
+  const indexer = new Indexer({ dir: path.join(s.dir, 'yavas'), bus: s.bus, projects: s.projects, settings: s.settings, worker: pathToFileURL(worker) })
+  let scans = 0
+  s.bus.on(event => { if (event.type === 'index' && event.status.state === 'scanning') scans++ })
+  try {
+    indexer.watch(s.project.id)
+    for (let i = 0; i < 9; i++) {
+      await new Promise(r => setTimeout(r, 500))
+      writeFiles(s.root, { 'a.ts': String(i) })
+    }
+    assert.ok(scans <= 3, `${scans} tarama`)
+    // Son değişiklik unutulmaz: dinlenme bitince bir kez daha taranır.
+    const before = scans
+    await new Promise(r => setTimeout(r, 4000))
+    assert.ok(scans > before && scans <= before + 2, `sonradan ${scans - before} tarama`)
+  } finally { await indexer.close() }
 })
 
 test('iç içe .gitignore ve istisna kuralı', async () => {

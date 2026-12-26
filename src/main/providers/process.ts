@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process'
 import fs from 'node:fs'
-import { tmpdir } from 'node:os'
+import { constants, setPriority, tmpdir } from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Writable } from 'node:stream'
@@ -19,6 +19,11 @@ export function killTree(pid: number | undefined) {
   if (!pid) return
   if (process.platform === 'win32') execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => {})
   else try { process.kill(pid, 'SIGKILL') } catch {}
+}
+
+/** Derleme ve testler bütün çekirdekleri doldurabilir; bilgisayar o sırada donmasın. Windows'ta alt süreçler de bu önceliği alır. */
+export function yieldCpu(pid: number | undefined) {
+  if (pid) try { setPriority(pid, constants.priority.PRIORITY_BELOW_NORMAL) } catch { /* Süreç çoktan kapandı. */ }
 }
 
 export interface RunOptions {
@@ -42,6 +47,7 @@ export function runProcess(command: Command, args: string[], options: RunOptions
     const child = spawn(command.file, [...command.prefix, ...args], {
       cwd: options.cwd ?? tmpdir(), env: { ...cleanEnv(process.env, command.apiKeys), ...options.env }, windowsHide: true
     })
+    yieldCpu(child.pid)
     let stdout = ''
     let stderr = ''
     let settled = false

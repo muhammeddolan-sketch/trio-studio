@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import type { ProcessInfo } from '../../shared/types/domain.ts'
 import { newId } from '../database/db.ts'
-import { killTree } from '../providers/process.ts'
+import { killTree, yieldCpu } from '../providers/process.ts'
 import type { Bus } from './bus.ts'
 
 const maxOutput = 200_000
@@ -26,6 +26,7 @@ export class Processes {
     const child = process.platform === 'win32'
       ? spawn('cmd.exe', ['/d', '/s', '/c', `"chcp 65001>nul & ${input.command}"`], { cwd: input.cwd, env, windowsHide: true, windowsVerbatimArguments: true })
       : spawn('/bin/sh', ['-c', input.command], { cwd: input.cwd, env })
+    yieldCpu(child.pid)
     if (child.pid) this.#pids.set(info.id, child.pid)
     child.stdin.end()
     let timer: NodeJS.Timeout | undefined

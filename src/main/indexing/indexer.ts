@@ -19,6 +19,8 @@ export class Indexer {
   readonly #waiting = new Map<number, { resolve: (r: IndexResult) => void; reject: (e: Error) => void }>()
   readonly #running = new Map<string, Promise<void>>()
   readonly #again = new Set<string>()
+  /** İzleyicinin yeni tarama başlatabileceği en erken an. */
+  readonly #restUntil = new Map<string, number>()
   #worker: Worker | null = null
   #next = 1
   #watch: { projectId: string; path: string; stop: () => void } | null = null
@@ -78,10 +80,13 @@ export class Indexer {
       do {
         this.#again.delete(projectId)
         this.#set({ ...this.status(projectId), state: 'scanning', error: null })
+        const started = Date.now()
         try {
           const { files, indexed } = await this.#job({ file: this.#file(projectId), root: project.path, excludes: project.settings.excludes, maxFileKb: this.#settings.get('index.maxFileKb') })
           this.#set({ projectId, state: 'ready', files, indexed, updatedAt: Date.now(), error: null })
         } catch (error) { this.#set({ ...this.status(projectId), state: 'error', error: (error as Error).message }) }
+        // Büyük projede tek tarama saniyelerce işlemci harcar; dosya sürekli değişirken bilgisayarı yormasın.
+        this.#restUntil.set(projectId, Date.now() + Math.min(30_000, (Date.now() - started) * 10))
       } while (!this.#closed && this.#again.has(projectId))
     })().finally(() => this.#running.delete(projectId))
     this.#running.set(projectId, work)
@@ -106,6 +111,17 @@ export class Indexer {
     let dirs = new Set<string>()
     let timer: NodeJS.Timeout | undefined
     let gitTimer: NodeJS.Timeout | undefined
+    let scanTimer: NodeJS.Timeout | undefined
+    let stopped = false
+    const rescan = () => {
+      clearTimeout(scanTimer)
+      if (stopped) return
+      const running = this.#running.get(projectId)
+      if (running) { void running.then(rescan); return }
+      const rest = (this.#restUntil.get(projectId) ?? 0) - Date.now()
+      if (rest > 0) scanTimer = setTimeout(rescan, rest)
+      else void this.refresh(projectId)
+    }
     const watcher = fs.watch(project.path, { recursive: true }, (_, name) => {
       const rel = (name ?? '').replaceAll('\\', '/')
       if (/^\.git\/(index|HEAD|MERGE_HEAD|packed-refs|refs\/.*(?<!\.lock))$/.test(rel)) {
@@ -118,11 +134,11 @@ export class Indexer {
       timer = setTimeout(() => {
         this.#bus.emit({ type: 'files', projectId, dirs: [...dirs] })
         dirs = new Set()
-        void this.refresh(projectId)
+        rescan()
       }, 400)
     })
     // Bekleyen tarama da iptal edilir: kapanıştan sonra çalışırsa kapalı veritabanına dokunur ve hata penceresi uygulamayı kilitler.
-    const stop = () => { clearTimeout(timer); clearTimeout(gitTimer); watcher.close() }
+    const stop = () => { stopped = true; clearTimeout(timer); clearTimeout(gitTimer); clearTimeout(scanTimer); watcher.close() }
     watcher.on('error', () => { stop(); if (this.#watch?.stop === stop) this.#watch = null })
     this.#watch = { projectId, path: project.path, stop }
     void this.refresh(projectId)
